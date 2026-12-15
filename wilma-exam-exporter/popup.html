@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wilma-koetulosten kerääjä</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="Logo" class="brand-icon">
+        <div>
+          <h1 id="brand-title" class="brand-title">Wilma-koetulosten kerääjä</h1>
+          <p id="meta-subtitle" class="brand-sub">Tietoja ei ole ladattu</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <select id="lang-select" class="lang-select" aria-label="Kieli">
+          <option value="fi">Suomi</option>
+          <option value="en">English</option>
+          <option value="zh">中文</option>
+        </select>
+        <button id="btn-rescrape" type="button" class="btn btn-secondary">Hae uudelleen</button>
+        <label class="btn btn-secondary file-btn" for="input-html-file">
+          <span id="label-import-html">Tuo HTML</span>
+          <input id="input-html-file" type="file" accept=".html,.htm" hidden>
+        </label>
+        <button id="btn-open-tab" type="button" class="btn btn-ghost">Avaa välilehdessä</button>
+      </div>
+    </header>
+
+    <section id="empty-state" class="empty-state hidden">
+      <div class="empty-card">
+        <div id="empty-badge" class="empty-badge">Wilma-koesivun tunnistus</div>
+        <h2 id="empty-title">Koetaulukkoa ei löytynyt</h2>
+        <p id="empty-desc" class="empty-desc">
+          Avaa Wilman Kokeet-sivu ja napsauta laajennusta uudelleen, tai tuo tallennettu HTML-sivu.
+        </p>
+        <div class="empty-actions">
+          <button id="btn-retry-empty" type="button" class="btn btn-primary">Yritä uudelleen</button>
+          <label class="btn btn-secondary file-btn" for="input-html-empty">
+            <span id="label-import-local-html">Tuo paikallinen HTML</span>
+            <input id="input-html-empty" type="file" accept=".html,.htm" hidden>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <main id="main-content" class="main-content hidden">
+      <section class="kpi-grid" aria-label="KPI">
+        <div class="kpi-card">
+          <span id="kpi-count-label" class="kpi-label">Kokeet / Arvioidut</span>
+          <strong id="kpi-count" class="kpi-value">0 / 0</strong>
+          <span id="kpi-count-note" class="kpi-note">-</span>
+        </div>
+        <div class="kpi-card kpi-card-accent">
+          <span id="kpi-avg-label" class="kpi-label">Keskiarvo (4–10)</span>
+          <strong id="kpi-avg" class="kpi-value">-</strong>
+          <span id="kpi-avg-note" class="kpi-note">-</span>
+        </div>
+        <div class="kpi-card">
+          <span id="kpi-minmax-label" class="kpi-label">Ylin / Alin</span>
+          <strong id="kpi-minmax" class="kpi-value">-</strong>
+          <span id="kpi-minmax-note" class="kpi-note">-</span>
+        </div>
+        <div class="kpi-card">
+          <span id="kpi-subjects-label" class="kpi-label">Oppiaineet</span>
+          <strong id="kpi-subjects" class="kpi-value">0</strong>
+          <span id="kpi-subjects-note" class="kpi-note">-</span>
+        </div>
+      </section>
+
+      <section class="toolbar">
+        <div class="view-tabs" role="tablist">
+          <button id="tab-detail" type="button" class="tab-btn active" role="tab" aria-selected="true">Koetulokset</button>
+          <button id="tab-stats" type="button" class="tab-btn" role="tab" aria-selected="false">Ainekohtaiset</button>
+          <button id="tab-chart" type="button" class="tab-btn" role="tab" aria-selected="false">Kehityskaavio</button>
+        </div>
+
+        <div id="filter-bar" class="filter-bar">
+          <select id="filter-subject" class="control-select" aria-label="Oppiaine">
+            <option value="">Kaikki oppiaineet</option>
+          </select>
+          <label class="checkbox-label">
+            <input id="filter-graded-only" type="checkbox">
+            <span id="label-graded-only">Vain arvioidut</span>
+          </label>
+          <input id="filter-keyword" type="search" class="control-input" placeholder="Hae koe / opettaja / arvio…">
+        </div>
+      </section>
+
+      <section id="panel-detail" class="table-panel">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="date"><span id="th-date">Pvm</span> <span class="sort-indicator">↓</span></th>
+                <th class="sortable" data-sort="subject"><span id="th-subject">Oppiaine</span> <span class="sort-indicator"></span></th>
+                <th class="sortable" data-sort="courseCode"><span id="th-course-code">Kurssikoodi</span> <span class="sort-indicator"></span></th>
+                <th class="sortable" data-sort="examName"><span id="th-exam-name">Koe</span> <span class="sort-indicator"></span></th>
+                <th class="sortable th-center" data-sort="grade"><span id="th-grade">Arvosana</span> <span class="sort-indicator"></span></th>
+                <th class="sortable" data-sort="teacher"><span id="th-teacher">Opettaja</span> <span class="sort-indicator"></span></th>
+                <th id="th-comment">Sanallinen arvio</th>
+                <th id="th-details">Lisätiedot</th>
+              </tr>
+            </thead>
+            <tbody id="detail-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-stats" class="table-panel hidden">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th id="th-stats-subject">Oppiaine</th>
+                <th id="th-stats-total" class="th-center">Kokeita</th>
+                <th id="th-stats-graded" class="th-center">Arvioitu</th>
+                <th id="th-stats-avg">Keskiarvo (4–10)</th>
+                <th id="th-stats-minmax" class="th-center">Ylin / Alin</th>
+                <th id="th-stats-points" class="th-center">Pistekokeet</th>
+                <th id="th-stats-pct" class="th-center">Piste-%</th>
+                <th id="th-stats-verbal" class="th-center">Sanalliset</th>
+              </tr>
+            </thead>
+            <tbody id="stats-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-chart" class="chart-panel hidden">
+        <aside class="chart-sidebar">
+          <div class="chart-sidebar-head">
+            <span id="chart-subjects-title" class="chart-sidebar-title">Valitse oppiaineet</span>
+            <div class="chart-sidebar-actions">
+              <button id="btn-chart-select-all" type="button" class="link-btn">Kaikki</button>
+              <button id="btn-chart-clear-all" type="button" class="link-btn">Tyhjennä</button>
+            </div>
+          </div>
+          <label class="checkbox-label chart-scale-toggle">
+            <input id="chart-full-scale" type="checkbox">
+            <span id="label-chart-full-scale">Täysi asteikko (4–10)</span>
+          </label>
+          <div id="chart-subject-list" class="chart-subject-list"></div>
+        </aside>
+        <div class="chart-stage">
+          <div id="chart-canvas" class="chart-canvas"></div>
+          <div id="chart-empty" class="chart-empty hidden"></div>
+          <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="footer-bar" class="footer-bar hidden">
+      <div id="footer-status" class="footer-status">-</div>
+      <div class="export-actions">
+        <button id="btn-copy" type="button" class="btn btn-secondary">Kopioi taulukko</button>
+        <button id="btn-csv" type="button" class="btn btn-secondary">Vie CSV</button>
+        <button id="btn-xlsx" type="button" class="btn btn-primary">Vie Excel (.xlsx)</button>
+      </div>
+    </footer>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="lib/i18n.js"></script>
+  <script src="lib/parser.js"></script>
+  <script src="lib/chart.js"></script>
+  <script src="lib/xlsx.js"></script>
+  <script src="lib/exporter.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

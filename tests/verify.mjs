@@ -9,6 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
 const i18n = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'i18n.js'));
+const keepalive = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'keepalive.js'));
 const parser = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'parser.js'));
 const chart = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'chart.js'));
 const xlsx = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'xlsx.js'));
@@ -412,6 +413,122 @@ assert.ok(Math.abs(twoSubjData.overallAvg - expectedTwoAvg) < 1e-9);
 const emptyChartData = chart.prepareChartData(extracted.rows, new Set(), {});
 assert.equal(emptyChartData.series.length, 0);
 assert.equal(emptyChartData.totalPoints, 0);
+
+// Verify keep-alive module
+assert.equal(keepalive.ALARM_NAME, 'wilma-keepalive');
+assert.equal(keepalive.PERIOD_MINUTES, 10);
+assert.equal(keepalive.extractWilmaOrigin('https://hel.inschool.fi/exams'), 'https://hel.inschool.fi');
+assert.equal(keepalive.extractWilmaOrigin('https://sub.city.inschool.fi/overview'), 'https://sub.city.inschool.fi');
+assert.equal(keepalive.extractWilmaOrigin('http://hel.inschool.fi/exams'), '');
+assert.equal(keepalive.extractWilmaOrigin('https://evilinschool.fi/exams'), '');
+assert.equal(keepalive.extractWilmaOrigin('https://example.com/'), '');
+assert.equal(keepalive.extractWilmaOrigin('chrome://extensions'), '');
+
+assert.deepEqual(
+  keepalive.classifyWilmaResponse({
+    status: 200,
+    url: 'https://hel.inschool.fi/',
+    bodyText: '<nav class="nav-menu"><a href="/logout">Kirjaudu ulos</a><input type="hidden" name="formkey" value="student:1:abc"></nav>'
+  }),
+  { loggedIn: true, reason: 'ok' }
+);
+assert.deepEqual(
+  keepalive.classifyWilmaResponse({
+    status: 200,
+    url: 'https://hel.inschool.fi/login?expired=1',
+    bodyText: '<a href="/overview">Overview</a>'
+  }),
+  { loggedIn: false, reason: 'redirected_login' }
+);
+assert.deepEqual(
+  keepalive.classifyWilmaResponse({
+    status: 200,
+    url: 'https://sso.example.org/auth',
+    bodyText: '<html><body>Login</body></html>'
+  }),
+  { loggedIn: false, reason: 'redirected_external' }
+);
+assert.deepEqual(
+  keepalive.classifyWilmaResponse({
+    status: 200,
+    url: 'https://hel.inschool.fi/',
+    bodyText: '<form action="/login" method="post"><input name="Login" type="text"><input name="Password" type="password"></form>'
+  }),
+  { loggedIn: false, reason: 'login_form_detected' }
+);
+assert.deepEqual(
+  keepalive.classifyWilmaResponse({
+    status: 200,
+    url: 'https://hel.inschool.fi/',
+    bodyText: '<html><body>Maintenance page</body></html>'
+  }),
+  { loggedIn: false, reason: 'missing_logged_in_marker' }
+);
+assert.deepEqual(
+  keepalive.classifyWilmaResponse({
+    status: 401,
+    url: 'https://hel.inschool.fi/',
+    bodyText: ''
+  }),
+  { loggedIn: false, reason: 'http_unauthorized' }
+);
+
+// Verify multi-instance keep-alive state aggregation & legacy migration
+const migrated = keepalive.normalizeState({
+  enabled: true,
+  lastWilmaOrigin: 'https://omnia.inschool.fi',
+  status: 'ok',
+  reason: 'ok',
+  lastPingAt: '2026-12-15T20:00:00.000Z',
+  lastSuccessAt: '2026-12-15T20:00:00.000Z'
+});
+assert.equal(Object.keys(migrated.instances).length, 1);
+assert.equal(migrated.instances['https://omnia.inschool.fi'].status, 'ok');
+assert.equal(migrated.status, 'ok');
+
+const multiOk = keepalive.computeAggregateState(true, {
+  'https://omnia.inschool.fi': {
+    origin: 'https://omnia.inschool.fi',
+    status: 'ok',
+    reason: 'ok',
+    lastPingAt: '2026-12-15T20:10:00.000Z',
+    lastSuccessAt: '2026-12-15T20:10:00.000Z'
+  },
+  'https://espoo.inschool.fi': {
+    origin: 'https://espoo.inschool.fi',
+    status: 'ok',
+    reason: 'ok',
+    lastPingAt: '2026-12-15T20:11:00.000Z',
+    lastSuccessAt: '2026-12-15T20:11:00.000Z'
+  }
+});
+assert.equal(multiOk.status, 'ok');
+assert.equal(multiOk.lastPingAt, '2026-12-15T20:11:00.000Z');
+assert.deepEqual(
+  keepalive.sortInstances(multiOk.instances).map((x) => x.origin),
+  ['https://espoo.inschool.fi', 'https://omnia.inschool.fi']
+);
+
+const multiOneExpired = keepalive.computeAggregateState(true, {
+  'https://omnia.inschool.fi': {
+    origin: 'https://omnia.inschool.fi',
+    status: 'ok',
+    reason: 'ok',
+    lastPingAt: '2026-12-15T20:10:00.000Z',
+    lastSuccessAt: '2026-12-15T20:10:00.000Z'
+  },
+  'https://espoo.inschool.fi': {
+    origin: 'https://espoo.inschool.fi',
+    status: 'expired',
+    reason: 'redirected_login',
+    lastPingAt: '2026-12-15T20:11:00.000Z',
+    lastSuccessAt: null
+  }
+});
+assert.equal(multiOneExpired.status, 'expired');
+
+const emptyState = keepalive.computeAggregateState(true, {});
+assert.equal(emptyState.status, 'no_instance');
 
 // Verify CSV & TSV exports
 const fiLabels = i18n.getExportLabels('fi');

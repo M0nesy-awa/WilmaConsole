@@ -19,7 +19,8 @@
     chartFullScale: false,
     emptyStateTitleKey: null,
     emptyStateDescKey: null,
-    emptyStateVars: null
+    emptyStateVars: null,
+    keepalive: Object.assign({}, window.WilmaKeepalive.DEFAULT_STATE)
   };
 
   const dom = {};
@@ -107,6 +108,13 @@
     dom.btnCopy = document.getElementById('btn-copy');
     dom.btnCsv = document.getElementById('btn-csv');
     dom.btnXlsx = document.getElementById('btn-xlsx');
+    dom.kaDot = document.getElementById('ka-dot');
+    dom.kaStatus = document.getElementById('ka-status');
+    dom.kaTime = document.getElementById('ka-time');
+    dom.kaHosts = document.getElementById('ka-hosts');
+    dom.btnKaPing = document.getElementById('btn-ka-ping');
+    dom.kaToggle = document.getElementById('ka-toggle');
+    dom.kaToggleLabel = document.getElementById('ka-toggle-label');
     dom.toast = document.getElementById('toast');
   }
 
@@ -160,6 +168,121 @@
     dom.btnCopy.textContent = tr('btnCopy');
     dom.btnCsv.textContent = tr('btnCsv');
     dom.btnXlsx.textContent = tr('btnXlsx');
+
+    dom.btnKaPing.textContent = tr('kaPingNow');
+    dom.kaToggleLabel.textContent = tr('kaToggleLabel');
+    renderKeepaliveBar();
+  }
+
+  function formatPingTime(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  }
+
+  function renderKeepaliveBar() {
+    if (!dom.kaDot) return;
+    const ka = window.WilmaKeepalive.normalizeState(state.keepalive);
+    const list = window.WilmaKeepalive.sortInstances(ka.instances);
+    dom.kaToggle.checked = Boolean(ka.enabled);
+
+    const countSuffix = list.length > 1 ? ` (${list.length})` : '';
+    dom.kaDot.className = 'ka-dot';
+    if (!ka.enabled) {
+      dom.kaDot.classList.add('dot-off');
+      dom.kaStatus.textContent = `${tr('kaStatusOff')}${countSuffix}`;
+    } else if (ka.status === 'ok') {
+      dom.kaDot.classList.add('dot-ok');
+      dom.kaStatus.textContent = `${tr('kaStatusRunning')}${countSuffix}`;
+    } else if (ka.status === 'expired') {
+      dom.kaDot.classList.add('dot-expired');
+      dom.kaStatus.textContent = `${tr('kaStatusExpired')}${countSuffix}`;
+    } else if (ka.status === 'error') {
+      dom.kaDot.classList.add('dot-warn');
+      dom.kaStatus.textContent = `${tr('kaStatusError')}${countSuffix}`;
+    } else {
+      dom.kaDot.classList.add('dot-off');
+      dom.kaStatus.textContent = tr('kaStatusWaiting');
+    }
+
+    const timeStr = formatPingTime(ka.lastPingAt);
+    dom.kaTime.textContent = timeStr ? tr('kaLastPing', { time: timeStr }) : tr('kaNeverPinged');
+
+    dom.kaHosts.textContent = '';
+    if (list.length > 0) {
+      for (let i = 0; i < list.length; i += 1) {
+        const inst = list[i];
+        let hostname = inst.origin;
+        try {
+          hostname = new URL(inst.origin).hostname;
+        } catch (_err) {
+          // keep origin
+        }
+
+        const chip = document.createElement('span');
+        chip.className = 'ka-host-chip';
+        const instTime = formatPingTime(inst.lastPingAt);
+        const instStatusLabel = !ka.enabled
+          ? tr('kaStatusOff')
+          : inst.status === 'ok'
+            ? tr('kaStatusRunning')
+            : inst.status === 'expired'
+              ? tr('kaStatusExpired')
+              : tr('kaStatusError');
+        chip.title = instTime ? `${hostname} · ${instStatusLabel} (${instTime})` : `${hostname} · ${instStatusLabel}`;
+
+        const cDot = document.createElement('span');
+        cDot.className = 'ka-chip-dot ';
+        cDot.className += !ka.enabled
+          ? 'dot-off'
+          : inst.status === 'ok'
+            ? 'dot-ok'
+            : inst.status === 'expired'
+              ? 'dot-expired'
+              : 'dot-warn';
+
+        const cName = document.createElement('span');
+        cName.textContent = hostname;
+
+        const cRemove = document.createElement('button');
+        cRemove.type = 'button';
+        cRemove.className = 'ka-chip-remove';
+        cRemove.textContent = '×';
+        cRemove.title = tr('kaRemoveInstance');
+        cRemove.addEventListener('click', () => {
+          if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+            chrome.runtime.sendMessage({ type: 'KEEPALIVE_REMOVE_INSTANCE', origin: inst.origin }, (resp) => {
+              if (chrome.runtime.lastError) return;
+              if (resp && resp.state) {
+                state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+                renderKeepaliveBar();
+              }
+            });
+          }
+        });
+
+        chip.appendChild(cDot);
+        chip.appendChild(cName);
+        chip.appendChild(cRemove);
+        dom.kaHosts.appendChild(chip);
+      }
+      dom.kaHosts.classList.remove('hidden');
+    } else {
+      dom.kaHosts.classList.add('hidden');
+    }
+  }
+
+  function loadKeepaliveState() {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'KEEPALIVE_GET_STATE' }, (resp) => {
+        if (chrome.runtime.lastError) return;
+        if (resp && resp.state) {
+          state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+          renderKeepaliveBar();
+        }
+      });
+    }
   }
 
   let toastTimer = null;
@@ -804,6 +927,16 @@
       res.meta = Object.assign({}, res.meta, { sourceType: 'page' });
       saveToStorage(res);
       loadPayload(res);
+
+      if (window.WilmaKeepalive.extractWilmaOrigin(url) && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ type: 'KEEPALIVE_REGISTER_ORIGIN', url }, (resp) => {
+          if (chrome.runtime.lastError) return;
+          if (resp && resp.state) {
+            state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+            renderKeepaliveBar();
+          }
+        });
+      }
     } catch (err) {
       const msg = String(err && err.message ? err.message : err);
       if (msg.includes('Cannot access contents of the page') || msg.includes('file://')) {
@@ -1006,6 +1139,43 @@
     dom.btnXlsx.addEventListener('click', handleExportXlsx);
     dom.btnCsv.addEventListener('click', handleExportCsv);
     dom.btnCopy.addEventListener('click', handleCopyTsv);
+
+    dom.kaToggle.addEventListener('change', (e) => {
+      const enabled = e.target.checked;
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ type: 'KEEPALIVE_SET_ENABLED', enabled }, (resp) => {
+          if (chrome.runtime.lastError) return;
+          if (resp && resp.state) {
+            state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+            renderKeepaliveBar();
+          }
+        });
+      }
+    });
+
+    dom.btnKaPing.addEventListener('click', () => {
+      if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+        dom.btnKaPing.disabled = true;
+        chrome.runtime.sendMessage({ type: 'KEEPALIVE_PING_NOW' }, (resp) => {
+          dom.btnKaPing.disabled = false;
+          if (chrome.runtime.lastError) return;
+          if (resp && resp.state) {
+            state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+            renderKeepaliveBar();
+          }
+        });
+      }
+    });
+
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === 'local' && changes[window.WilmaKeepalive.STATE_STORAGE_KEY]) {
+          const nextVal = changes[window.WilmaKeepalive.STATE_STORAGE_KEY].newValue;
+          state.keepalive = window.WilmaKeepalive.normalizeState(nextVal || {});
+          renderKeepaliveBar();
+        }
+      });
+    }
   }
 
   function init() {
@@ -1023,6 +1193,7 @@
       state.lang = lang;
       dom.langSelect.value = lang;
       applyStaticTranslations();
+      loadKeepaliveState();
 
       if (state.isTabMode) {
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {

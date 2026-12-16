@@ -112,7 +112,18 @@
       toastRefreshed: 'Tallennetut tiedot päivitetty',
       toastImported: 'Tuotu {count} koetta tiedostosta {name}',
       toastParseFailed: 'HTML-tiedoston luku epäonnistui: {msg}',
-      toastHtmlNoTable: 'Tiedostosta ei löytynyt koetaulukkoa'
+      toastHtmlNoTable: 'Tiedostosta ei löytynyt koetaulukkoa',
+      kaStatusRunning: 'Ylläpito päällä',
+      kaStatusExpired: 'Istunto vanhentunut',
+      kaStatusError: 'Yhteysvirhe',
+      kaStatusWaiting: 'Odottaa Wilma-sivua',
+      kaStatusOff: 'Ylläpito pois päältä',
+      kaLastPing: 'Viimeisin: {time}',
+      kaNeverPinged: 'Ei vielä tarkistettu',
+      kaPingNow: 'Tarkista nyt',
+      kaToggleLabel: 'Istunnon ylläpito (10 min)',
+      kaIntervalHint: '10 min välein',
+      kaRemoveInstance: 'Poista seurannasta'
     },
     en: {
       appTitle: 'Wilma Exam Grades Exporter',
@@ -216,7 +227,18 @@
       toastRefreshed: 'Refreshed cached exam data',
       toastImported: 'Imported {count} exams from {name}',
       toastParseFailed: 'Failed to parse HTML: {msg}',
-      toastHtmlNoTable: 'No exam table found in this HTML file'
+      toastHtmlNoTable: 'No exam table found in this HTML file',
+      kaStatusRunning: 'Keep-alive active',
+      kaStatusExpired: 'Session expired',
+      kaStatusError: 'Connection error',
+      kaStatusWaiting: 'Waiting for Wilma tab',
+      kaStatusOff: 'Keep-alive paused',
+      kaLastPing: 'Last ping: {time}',
+      kaNeverPinged: 'Not checked yet',
+      kaPingNow: 'Ping now',
+      kaToggleLabel: 'Keep-alive (10m)',
+      kaIntervalHint: 'Every 10 min',
+      kaRemoveInstance: 'Remove instance'
     },
     zh: {
       appTitle: 'Wilma 成绩表格抓取器',
@@ -320,7 +342,18 @@
       toastRefreshed: '已刷新缓存的成绩数据',
       toastImported: '已从 {name} 导入 {count} 条记录',
       toastParseFailed: '解析 HTML 失败: {msg}',
-      toastHtmlNoTable: '该 HTML 文件中未找到考试成绩表'
+      toastHtmlNoTable: '该 HTML 文件中未找到考试成绩表',
+      kaStatusRunning: '保活运行中',
+      kaStatusExpired: '登录已失效',
+      kaStatusError: '心跳请求失败',
+      kaStatusWaiting: '待命（请先访问 Wilma）',
+      kaStatusOff: '保活已关闭',
+      kaLastPing: '上次心跳: {time}',
+      kaNeverPinged: '尚未心跳',
+      kaPingNow: '立即检测',
+      kaToggleLabel: '防掉线保活',
+      kaIntervalHint: '每 10 分钟',
+      kaRemoveInstance: '移除此机构'
     }
   };
 

@@ -163,10 +163,29 @@
       </div>
     </footer>
 
+    <section id="keepalive-bar" class="keepalive-bar" aria-label="Keep-alive">
+      <div class="ka-info">
+        <span id="ka-dot" class="ka-dot dot-off"></span>
+        <span id="ka-status" class="ka-status">Odottaa Wilma-sivua</span>
+        <span class="ka-sep">·</span>
+        <span id="ka-time" class="ka-time">Ei vielä tarkistettu</span>
+        <div id="ka-hosts" class="ka-hosts hidden"></div>
+      </div>
+      <div class="ka-controls">
+        <button id="btn-ka-ping" type="button" class="link-btn">Tarkista nyt</button>
+        <label class="ka-switch">
+          <input id="ka-toggle" type="checkbox" checked>
+          <span class="ka-slider"></span>
+          <span id="ka-toggle-label" class="ka-toggle-text">Istunnon ylläpito (10 min)</span>
+        </label>
+      </div>
+    </section>
+
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
 
   <script src="lib/i18n.js"></script>
+  <script src="lib/keepalive.js"></script>
   <script src="lib/parser.js"></script>
   <script src="lib/chart.js"></script>
   <script src="lib/xlsx.js"></script>

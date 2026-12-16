@@ -11,6 +11,7 @@ A Manifest V3 browser extension for Chrome and Edge that extracts exam grades fr
   - **Verbal & Pending Grades**: Properly categorizes verbal evaluations (`hyvä`, `hyväksytty +`) and ungraded entries.
 - **Interactive Line Chart**: Plots 4–10 grade trends over time with distinct colors per subject, subject checkboxes (`All` / `Clear`), optional full `4–10` Y-axis scale, overall average reference line, and hover tooltips.
 - **Multi-Language UI**: Defaults to **Finnish (`Suomi`)** and switches dynamically between **Finnish**, **English**, and **Chinese (`中文`)**, including localized export headers and sheet names.
+- **Multi-Institution Background Keep-Alive**: Runs a 10-minute `chrome.alarms` heartbeat across all logged-in `https://*.inschool.fi` instances (e.g., `omnia.inschool.fi` and `espoo.inschool.fi` simultaneously) with `credentials: 'include'`, displays a `!` badge alert if any session expires or redirects to login, and provides a bottom status bar with per-instance status chips, removal buttons, manual ping, and an on/off toggle.
 - **Zero-Dependency Exports**:
   - **Excel (`.xlsx`)**: Two worksheets (Exam Details with frozen header & auto-filter, plus Subject Summary).
   - **CSV (`.csv`)**: UTF-8 with BOM for clean opening in Excel.

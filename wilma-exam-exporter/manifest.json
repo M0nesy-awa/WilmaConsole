@@ -1,13 +1,20 @@
 {
   "manifest_version": 3,
   "name": "Wilma-koetulosten kerääjä",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Kerää Wilman koetulokset taulukkoon, näytä ainekohtaiset tilastot ja kehityskaavio sekä vie Excel- tai CSV-tiedostoon",
   "permissions": [
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "alarms"
   ],
+  "host_permissions": [
+    "https://*.inschool.fi/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "Wilma-koetulosten kerääjä",

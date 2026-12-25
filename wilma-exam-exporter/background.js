@@ -5,8 +5,8 @@ importScripts('lib/keepalive.js');
 
   const {
     ALARM_NAME,
-    PERIOD_MINUTES,
     STATE_STORAGE_KEY,
+    clampPeriodMinutes,
     extractWilmaOrigin,
     isLoginUrl,
     classifyWilmaResponse,
@@ -19,8 +19,8 @@ importScripts('lib/keepalive.js');
     return normalizeState(data && data[STATE_STORAGE_KEY]);
   }
 
-  async function persistInstances(enabled, instances) {
-    const next = computeAggregateState(enabled, instances);
+  async function persistInstances(enabled, instances, periodMinutes) {
+    const next = computeAggregateState(enabled, instances, periodMinutes);
     await chrome.storage.local.set({ [STATE_STORAGE_KEY]: next });
     return next;
   }
@@ -49,11 +49,13 @@ importScripts('lib/keepalive.js');
     }
   }
 
-  async function syncAlarm(enabled) {
+  async function syncAlarm(enabled, periodMinutes) {
     if (enabled) {
+      const targetPeriod = clampPeriodMinutes(periodMinutes);
       const existing = await chrome.alarms.get(ALARM_NAME);
-      if (!existing || existing.periodInMinutes !== PERIOD_MINUTES) {
-        await chrome.alarms.create(ALARM_NAME, { periodInMinutes: PERIOD_MINUTES });
+      if (!existing || existing.periodInMinutes !== targetPeriod) {
+        await chrome.alarms.clear(ALARM_NAME);
+        await chrome.alarms.create(ALARM_NAME, { periodInMinutes: targetPeriod });
       }
     } else {
       await chrome.alarms.clear(ALARM_NAME);
@@ -168,7 +170,7 @@ importScripts('lib/keepalive.js');
       : Object.keys(instances);
 
     if (originsToPing.length === 0) {
-      const next = await persistInstances(state.enabled, instances);
+      const next = await persistInstances(state.enabled, instances, state.periodMinutes);
       applyBadge(next);
       return next;
     }
@@ -181,7 +183,7 @@ importScripts('lib/keepalive.js');
       instances[r.origin] = r;
     }
 
-    const next = await persistInstances(state.enabled, instances);
+    const next = await persistInstances(state.enabled, instances, state.periodMinutes);
     applyBadge(next);
     return next;
   }
@@ -199,8 +201,8 @@ importScripts('lib/keepalive.js');
 
   chrome.runtime.onInstalled.addListener(async () => {
     const state = await getState();
-    await persistInstances(state.enabled, state.instances);
-    await syncAlarm(state.enabled);
+    await persistInstances(state.enabled, state.instances, state.periodMinutes);
+    await syncAlarm(state.enabled, state.periodMinutes);
     applyBadge(state);
     if (state.enabled) {
       await runKeepalivePing('startup');
@@ -209,7 +211,7 @@ importScripts('lib/keepalive.js');
 
   chrome.runtime.onStartup.addListener(async () => {
     const state = await getState();
-    await syncAlarm(state.enabled);
+    await syncAlarm(state.enabled, state.periodMinutes);
     applyBadge(state);
     if (state.enabled) {
       await runKeepalivePing('startup');
@@ -247,7 +249,7 @@ importScripts('lib/keepalive.js');
     (async () => {
       if (msg.type === 'KEEPALIVE_GET_STATE') {
         const state = await getState();
-        await syncAlarm(state.enabled);
+        await syncAlarm(state.enabled, state.periodMinutes);
         // Merge any open Wilma tabs not yet tracked
         const openOrigins = await discoverOpenWilmaOrigins();
         const missing = openOrigins.filter((o) => !state.instances[o]);
@@ -264,13 +266,22 @@ importScripts('lib/keepalive.js');
       if (msg.type === 'KEEPALIVE_SET_ENABLED') {
         const enabled = Boolean(msg.enabled);
         const current = await getState();
-        let next = await persistInstances(enabled, current.instances);
-        await syncAlarm(enabled);
+        let next = await persistInstances(enabled, current.instances, current.periodMinutes);
+        await syncAlarm(enabled, next.periodMinutes);
         if (!enabled) {
           applyBadge(next);
         } else {
           next = await runKeepalivePing('toggle_on');
         }
+        sendResponse({ ok: true, state: next });
+        return;
+      }
+
+      if (msg.type === 'KEEPALIVE_SET_INTERVAL') {
+        const current = await getState();
+        const periodMinutes = clampPeriodMinutes(msg.periodMinutes);
+        const next = await persistInstances(current.enabled, current.instances, periodMinutes);
+        await syncAlarm(next.enabled, next.periodMinutes);
         sendResponse({ ok: true, state: next });
         return;
       }
@@ -305,7 +316,7 @@ importScripts('lib/keepalive.js');
         if (origin && instances[origin]) {
           delete instances[origin];
         }
-        const next = await persistInstances(current.enabled, instances);
+        const next = await persistInstances(current.enabled, instances, current.periodMinutes);
         applyBadge(next);
         sendResponse({ ok: true, state: next });
         return;

@@ -3,16 +3,30 @@
 
   const ALARM_NAME = 'wilma-keepalive';
   const PERIOD_MINUTES = 10;
+  const MIN_PERIOD_MINUTES = 1;
+  const MAX_PERIOD_MINUTES = 60;
   const STATE_STORAGE_KEY = 'wilmaKeepaliveState';
 
   const DEFAULT_STATE = {
     enabled: true,
+    periodMinutes: PERIOD_MINUTES,
     instances: {},
     status: 'no_instance', // 'ok' | 'expired' | 'error' | 'no_instance'
     reason: '',
     lastPingAt: null,
     lastSuccessAt: null
   };
+
+  function clampPeriodMinutes(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) {
+      return PERIOD_MINUTES;
+    }
+    const rounded = Math.round(num);
+    if (rounded < MIN_PERIOD_MINUTES) return MIN_PERIOD_MINUTES;
+    if (rounded > MAX_PERIOD_MINUTES) return MAX_PERIOD_MINUTES;
+    return rounded;
+  }
 
   /**
    * Extract valid HTTPS *.inschool.fi origin, rejecting non-HTTPS or lookalike hosts.
@@ -103,11 +117,13 @@
   /**
    * Compute aggregate status and timestamps across all tracked Wilma instances.
    */
-  function computeAggregateState(enabled, instancesMap) {
+  function computeAggregateState(enabled, instancesMap, periodMinutes) {
+    const period = clampPeriodMinutes(periodMinutes);
     const entries = Object.values(instancesMap || {});
     if (entries.length === 0) {
       return {
         enabled: Boolean(enabled),
+        periodMinutes: period,
         instances: {},
         status: 'no_instance',
         reason: 'no_wilma_origin',
@@ -136,6 +152,7 @@
 
     return {
       enabled: Boolean(enabled),
+      periodMinutes: period,
       instances: instancesMap,
       status,
       reason,
@@ -150,6 +167,7 @@
   function normalizeState(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const enabled = src.enabled !== undefined ? Boolean(src.enabled) : true;
+    const periodMinutes = clampPeriodMinutes(src.periodMinutes);
     const instances = {};
 
     if (src.instances && typeof src.instances === 'object') {
@@ -180,7 +198,7 @@
       };
     }
 
-    return computeAggregateState(enabled, instances);
+    return computeAggregateState(enabled, instances, periodMinutes);
   }
 
   function sortInstances(instancesMap) {
@@ -192,8 +210,11 @@
   const api = {
     ALARM_NAME,
     PERIOD_MINUTES,
+    MIN_PERIOD_MINUTES,
+    MAX_PERIOD_MINUTES,
     STATE_STORAGE_KEY,
     DEFAULT_STATE,
+    clampPeriodMinutes,
     extractWilmaOrigin,
     isLoginUrl,
     classifyWilmaResponse,

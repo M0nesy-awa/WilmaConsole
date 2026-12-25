@@ -35,6 +35,7 @@ pnpm-debug.log*
 
 # Local private sample data
 /模板.html
+/opinnot模板.html
 
 # OS & editor files
 .DS_Store

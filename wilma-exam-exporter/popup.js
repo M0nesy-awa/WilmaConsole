@@ -6,6 +6,7 @@
 
   const state = {
     lang: 'fi',
+    activeView: 'home', // 'home' | 'exams' | 'keepalive' | 'opinnot'
     allRows: [],
     meta: {},
     activeTab: 'detail', // 'detail' | 'stats' | 'chart'
@@ -20,7 +21,23 @@
     emptyStateTitleKey: null,
     emptyStateDescKey: null,
     emptyStateVars: null,
-    keepalive: Object.assign({}, window.WilmaKeepalive.DEFAULT_STATE)
+    keepalive: Object.assign({}, window.WilmaKeepalive.DEFAULT_STATE),
+    checkin: { lastCheckInDate: null, streak: 0 },
+    customBanner: null,
+    // Opinnot & Yhteishaku independent state
+    opinnotSubjects: [],
+    opinnotMeta: {},
+    opinnotActiveTab: 'yh', // 'yh' | 'subjects' | 'chart'
+    opinnotOverrides: {}, // { [subjectId]: number } for What-if simulation
+    opinnotWeights: {}, // { [subjectId]: number }
+    opinnotPreset: 'luma', // 'luma' | 'lang' | 'lukuaine' | 'all' | 'custom'
+    opinnotCustomIncluded: new Set(),
+    opinnotBonusGrad: true,
+    opinnotBonusFirstChoice: true,
+    opinnotChartSelected: new Set(),
+    opinnotChartFullScale: false,
+    opinnotEmptyTitleKey: null,
+    opinnotEmptyDescKey: null
   };
 
   const dom = {};
@@ -30,21 +47,79 @@
   }
 
   function cacheDom() {
+    // Topbar
+    dom.topbarHome = document.getElementById('topbar-home');
+    dom.topbarSub = document.getElementById('topbar-sub');
     dom.brandTitle = document.getElementById('brand-title');
-    dom.metaSubtitle = document.getElementById('meta-subtitle');
+    dom.btnBackHome = document.getElementById('btn-back-home');
+    dom.subpageTitle = document.getElementById('subpage-title');
+    dom.examTopbarActions = document.getElementById('exam-topbar-actions');
+    dom.opinnotTopbarActions = document.getElementById('opinnot-topbar-actions');
+    dom.btnOpinnotRescrape = document.getElementById('btn-opinnot-rescrape');
+    dom.labelOpinnotImportHtml = document.getElementById('label-opinnot-import-html');
+    dom.inputOpinnotHtmlFile = document.getElementById('input-opinnot-html-file');
     dom.langSelect = document.getElementById('lang-select');
     dom.btnRescrape = document.getElementById('btn-rescrape');
     dom.labelImportHtml = document.getElementById('label-import-html');
     dom.inputHtmlFile = document.getElementById('input-html-file');
-    dom.inputHtmlEmpty = document.getElementById('input-html-empty');
     dom.btnOpenTab = document.getElementById('btn-open-tab');
-    dom.btnRetryEmpty = document.getElementById('btn-retry-empty');
-    dom.labelImportLocalHtml = document.getElementById('label-import-local-html');
 
+    // Views
+    dom.viewHome = document.getElementById('view-home');
+    dom.viewExams = document.getElementById('view-exams');
+    dom.viewKeepalive = document.getElementById('view-keepalive');
+    dom.viewOpinnot = document.getElementById('view-opinnot');
+
+    // Home Banner & Check-in
+    dom.bannerDefault = document.getElementById('banner-default');
+    dom.bannerDefaultCaption = document.getElementById('banner-default-caption');
+    dom.bannerImg = document.getElementById('banner-img');
+    dom.labelBannerChange = document.getElementById('label-banner-change');
+    dom.inputBannerFile = document.getElementById('input-banner-file');
+    dom.btnBannerReset = document.getElementById('btn-banner-reset');
+
+    dom.checkinDate = document.getElementById('checkin-date');
+    dom.checkinStreak = document.getElementById('checkin-streak');
+    dom.checkinBefore = document.getElementById('checkin-before');
+    dom.checkinPrompt = document.getElementById('checkin-prompt');
+    dom.btnCheckin = document.getElementById('btn-checkin');
+    dom.checkinAfter = document.getElementById('checkin-after');
+    dom.fortuneLevel = document.getElementById('fortune-level');
+    dom.checkinDoneTag = document.getElementById('checkin-done-tag');
+    dom.fortuneGoodTag = document.getElementById('fortune-good-tag');
+    dom.fortuneGoodText = document.getElementById('fortune-good-text');
+    dom.fortuneAvoidTag = document.getElementById('fortune-avoid-tag');
+    dom.fortuneAvoidText = document.getElementById('fortune-avoid-text');
+
+    // Home Bento Cards
+    dom.cardExams = document.getElementById('card-exams');
+    dom.cardExamsTitle = document.getElementById('card-exams-title');
+    dom.cardExamsMetric = document.getElementById('card-exams-metric');
+    dom.cardExamsSub = document.getElementById('card-exams-sub');
+
+    dom.cardKeepalive = document.getElementById('card-keepalive');
+    dom.cardKaTitle = document.getElementById('card-ka-title');
+    dom.cardKaPill = document.getElementById('card-ka-pill');
+    dom.cardKaDot = document.getElementById('card-ka-dot');
+    dom.cardKaBadge = document.getElementById('card-ka-badge');
+    dom.cardKaMetric = document.getElementById('card-ka-metric');
+    dom.cardKaSub = document.getElementById('card-ka-sub');
+
+    dom.cardOpinnot = document.getElementById('card-opinnot');
+    dom.cardOpinnotTitle = document.getElementById('card-opinnot-title');
+    dom.cardOpinnotMetric = document.getElementById('card-opinnot-metric');
+    dom.cardOpinnotSub = document.getElementById('card-opinnot-sub');
+
+    // Exams Sub-page
+    dom.examMetaBar = document.getElementById('exam-meta-bar');
+    dom.metaSubtitle = document.getElementById('meta-subtitle');
     dom.emptyState = document.getElementById('empty-state');
     dom.emptyBadge = document.getElementById('empty-badge');
     dom.emptyTitle = document.getElementById('empty-title');
     dom.emptyDesc = document.getElementById('empty-desc');
+    dom.btnRetryEmpty = document.getElementById('btn-retry-empty');
+    dom.labelImportLocalHtml = document.getElementById('label-import-local-html');
+    dom.inputHtmlEmpty = document.getElementById('input-html-empty');
     dom.mainContent = document.getElementById('main-content');
     dom.footerBar = document.getElementById('footer-bar');
 
@@ -108,13 +183,95 @@
     dom.btnCopy = document.getElementById('btn-copy');
     dom.btnCsv = document.getElementById('btn-csv');
     dom.btnXlsx = document.getElementById('btn-xlsx');
-    dom.kaDot = document.getElementById('ka-dot');
-    dom.kaStatus = document.getElementById('ka-status');
-    dom.kaTime = document.getElementById('ka-time');
-    dom.kaHosts = document.getElementById('ka-hosts');
+
+    // Keep-Alive Sub-page
+    dom.kaPageDot = document.getElementById('ka-page-dot');
+    dom.kaPageControlTitle = document.getElementById('ka-page-control-title');
+    dom.kaPageStatus = document.getElementById('ka-page-status');
+    dom.kaPageDesc = document.getElementById('ka-page-desc');
+    dom.kaPageTime = document.getElementById('ka-page-time');
     dom.btnKaPing = document.getElementById('btn-ka-ping');
     dom.kaToggle = document.getElementById('ka-toggle');
     dom.kaToggleLabel = document.getElementById('ka-toggle-label');
+    dom.kaInstancesTitle = document.getElementById('ka-instances-title');
+    dom.kaInstancesCount = document.getElementById('ka-instances-count');
+    dom.kaInstancesList = document.getElementById('ka-instances-list');
+    dom.kaInstancesEmpty = document.getElementById('ka-instances-empty');
+    dom.kaIntervalTitle = document.getElementById('ka-interval-title');
+    dom.kaIntervalDesc = document.getElementById('ka-interval-desc');
+    dom.kaIntervalCustomLabel = document.getElementById('ka-interval-custom-label');
+    dom.kaIntervalInput = document.getElementById('ka-interval-input');
+    dom.kaIntervalUnit = document.getElementById('ka-interval-unit');
+    dom.btnKaIntervalSave = document.getElementById('btn-ka-interval-save');
+    dom.kaPresetGroup = document.getElementById('ka-preset-group');
+
+    // Opinnot Sub-page
+    dom.opinnotEmptyState = document.getElementById('opinnot-empty-state');
+    dom.opinnotEmptyBadge = document.getElementById('opinnot-empty-badge');
+    dom.opinnotEmptyTitle = document.getElementById('opinnot-empty-title');
+    dom.opinnotEmptyDesc = document.getElementById('opinnot-empty-desc');
+    dom.btnOpinnotRetry = document.getElementById('btn-opinnot-retry');
+    dom.labelOpinnotImportLocal = document.getElementById('label-opinnot-import-local');
+    dom.inputOpinnotHtmlEmpty = document.getElementById('input-opinnot-html-empty');
+    dom.opinnotContent = document.getElementById('opinnot-content');
+    dom.opinnotSimBar = document.getElementById('opinnot-sim-bar');
+    dom.opinnotSimText = document.getElementById('opinnot-sim-text');
+    dom.btnOpinnotSimReset = document.getElementById('btn-opinnot-sim-reset');
+
+    dom.opinnotTabYh = document.getElementById('opinnot-tab-yh');
+    dom.opinnotTabSubjects = document.getElementById('opinnot-tab-subjects');
+    dom.opinnotTabChart = document.getElementById('opinnot-tab-chart');
+    dom.opinnotPanelYh = document.getElementById('opinnot-panel-yh');
+    dom.opinnotPanelSubjects = document.getElementById('opinnot-panel-subjects');
+    dom.opinnotPanelChart = document.getElementById('opinnot-panel-chart');
+
+    dom.yhLukuTitle = document.getElementById('yh-luku-title');
+    dom.yhLukuVal = document.getElementById('yh-luku-val');
+    dom.yhLukuSub = document.getElementById('yh-luku-sub');
+    dom.yhAllTitle = document.getElementById('yh-all-title');
+    dom.yhAllVal = document.getElementById('yh-all-val');
+    dom.yhAllSub = document.getElementById('yh-all-sub');
+    dom.yhTaitoTitle = document.getElementById('yh-taito-title');
+    dom.yhTaitoVal = document.getElementById('yh-taito-val');
+    dom.yhTaitoSub = document.getElementById('yh-taito-sub');
+    dom.yhAmmTitle = document.getElementById('yh-amm-title');
+    dom.yhAmmVal = document.getElementById('yh-amm-val');
+    dom.yhAmmSub = document.getElementById('yh-amm-sub');
+    dom.yhBonusGrad = document.getElementById('yh-bonus-grad');
+    dom.labelYhBonusGrad = document.getElementById('label-yh-bonus-grad');
+    dom.yhBonusFirst = document.getElementById('yh-bonus-first');
+    dom.labelYhBonusFirst = document.getElementById('label-yh-bonus-first');
+
+    dom.yhPresetTitle = document.getElementById('yh-preset-title');
+    dom.yhWeightHint = document.getElementById('yh-weight-hint');
+    dom.yhWeightedVal = document.getElementById('yh-weighted-val');
+    dom.yhWeightedMeta = document.getElementById('yh-weighted-meta');
+    dom.yhBtnLuma = document.getElementById('yh-btn-luma');
+    dom.yhBtnLang = document.getElementById('yh-btn-lang');
+    dom.yhBtnLukuaine = document.getElementById('yh-btn-lukuaine');
+    dom.yhBtnAll = document.getElementById('yh-btn-all');
+    dom.yhBtnCustom = document.getElementById('yh-btn-custom');
+    dom.yhWeightChips = document.getElementById('yh-weight-chips');
+
+    dom.thOpSubject = document.getElementById('th-op-subject');
+    dom.thOpCategory = document.getElementById('th-op-category');
+    dom.thOpCourses = document.getElementById('th-op-courses');
+    dom.thOpGrade = document.getElementById('th-op-grade');
+    dom.thOpWeight = document.getElementById('th-op-weight');
+    dom.opinnotSubjectsTbody = document.getElementById('opinnot-subjects-tbody');
+
+    dom.opChartSubjectsTitle = document.getElementById('op-chart-subjects-title');
+    dom.btnOpChartAll = document.getElementById('btn-op-chart-all');
+    dom.btnOpChartLuku = document.getElementById('btn-op-chart-luku');
+    dom.btnOpChartTaito = document.getElementById('btn-op-chart-taito');
+    dom.btnOpChartClear = document.getElementById('btn-op-chart-clear');
+    dom.opChartFullScale = document.getElementById('op-chart-full-scale');
+    dom.labelOpChartFullScale = document.getElementById('label-op-chart-full-scale');
+    dom.opChartSubjectList = document.getElementById('op-chart-subject-list');
+    dom.opChartCanvas = document.getElementById('op-chart-canvas');
+    dom.opChartEmpty = document.getElementById('op-chart-empty');
+    dom.opChartTooltip = document.getElementById('op-chart-tooltip');
+
     dom.toast = document.getElementById('toast');
   }
 
@@ -122,11 +279,34 @@
     document.documentElement.lang = state.lang;
     document.title = tr('pageTitle');
     dom.brandTitle.textContent = tr('appTitle');
+    dom.btnBackHome.textContent = tr('backHome');
     dom.langSelect.setAttribute('aria-label', tr('langAria'));
     dom.btnRescrape.textContent = state.isTabMode ? tr('refresh') : tr('rescrape');
     dom.labelImportHtml.textContent = tr('importHtml');
     dom.btnOpenTab.textContent = tr('openTab');
 
+    // Home Banner & Check-in
+    dom.bannerDefaultCaption.textContent = tr('bannerDefaultCaption');
+    dom.labelBannerChange.textContent = tr('bannerChange');
+    dom.btnBannerReset.textContent = tr('bannerReset');
+    dom.checkinPrompt.textContent = tr('checkinPrompt');
+    dom.btnCheckin.textContent = tr('checkinBtn');
+    dom.checkinDoneTag.textContent = tr('checkinDone');
+    dom.fortuneGoodTag.textContent = tr('fortuneGoodTag');
+    dom.fortuneAvoidTag.textContent = tr('fortuneAvoidTag');
+
+    // Home Bento Cards
+    dom.cardExamsTitle.textContent = tr('cardExamsTitle');
+    dom.cardKaTitle.textContent = tr('cardKaTitle');
+    dom.cardOpinnotTitle.textContent = tr('cardOpinnotTitle');
+
+    dom.btnOpinnotRescrape.textContent = state.isTabMode ? tr('refresh') : tr('rescrape');
+    dom.labelOpinnotImportHtml.textContent = tr('importHtml');
+
+    // Sub-page title
+    updateSubpageTitle();
+
+    // Exams Sub-page
     dom.emptyBadge.textContent = tr('emptyBadge');
     dom.btnRetryEmpty.textContent = tr('retryScrape');
     dom.labelImportLocalHtml.textContent = tr('importLocalHtml');
@@ -169,119 +349,99 @@
     dom.btnCsv.textContent = tr('btnCsv');
     dom.btnXlsx.textContent = tr('btnXlsx');
 
+    // Keep-Alive Sub-page
+    const kaMin = window.WilmaKeepalive.clampPeriodMinutes(state.keepalive && state.keepalive.periodMinutes);
+    dom.kaPageControlTitle.textContent = tr('kaPageControlTitle');
+    dom.kaPageDesc.textContent = tr('kaPageControlDesc', { min: kaMin });
     dom.btnKaPing.textContent = tr('kaPingNow');
-    dom.kaToggleLabel.textContent = tr('kaToggleLabel');
-    renderKeepaliveBar();
+    dom.kaToggleLabel.textContent = tr('kaToggleLabel', { min: kaMin });
+    dom.kaInstancesTitle.textContent = tr('kaPageInstancesTitle');
+    dom.kaInstancesEmpty.textContent = tr('kaPageInstancesEmpty');
+    dom.kaIntervalTitle.textContent = tr('kaIntervalTitle');
+    dom.kaIntervalDesc.textContent = tr('kaIntervalDesc');
+    dom.kaIntervalCustomLabel.textContent = tr('kaIntervalCustom');
+    dom.kaIntervalUnit.textContent = tr('kaIntervalUnit');
+    dom.btnKaIntervalSave.textContent = tr('kaIntervalSave');
+
+    // Opinnot Sub-page
+    dom.opinnotEmptyBadge.textContent = tr('opinnotBadge');
+    dom.btnOpinnotRetry.textContent = tr('retryScrape');
+    dom.labelOpinnotImportLocal.textContent = tr('importLocalHtml');
+    dom.btnOpinnotSimReset.textContent = tr('simResetBtn');
+    dom.opinnotTabYh.textContent = tr('opinnotTabYhteishaku');
+    dom.opinnotTabSubjects.textContent = tr('opinnotTabSubjects');
+    dom.opinnotTabChart.textContent = tr('opinnotTabChart');
+
+    dom.yhLukuTitle.textContent = tr('yhLukuaineTitle');
+    dom.yhAllTitle.textContent = tr('yhAllTitle');
+    dom.yhTaitoTitle.textContent = tr('yhTaitoTitle');
+    dom.yhAmmTitle.textContent = tr('yhAmmatillinenTitle');
+    dom.labelYhBonusGrad.textContent = tr('yhBonusGrad');
+    dom.labelYhBonusFirst.textContent = tr('yhBonusFirstChoice');
+    dom.yhPresetTitle.textContent = tr('yhPresetSectionTitle');
+    dom.yhWeightHint.textContent = tr('yhWeightHint');
+    dom.yhBtnLuma.textContent = tr('yhPresetLuma');
+    dom.yhBtnLang.textContent = tr('yhPresetLang');
+    dom.yhBtnLukuaine.textContent = tr('yhPresetLukuaine');
+    dom.yhBtnAll.textContent = tr('yhPresetAll');
+    dom.yhBtnCustom.textContent = tr('yhPresetCustom');
+
+    dom.thOpSubject.textContent = tr('simColSubject');
+    dom.thOpCategory.textContent = tr('simColCategory');
+    dom.thOpCourses.textContent = tr('simColCourses');
+    dom.thOpGrade.textContent = tr('simColGrade');
+    dom.thOpWeight.textContent = tr('simColWeight');
+
+    dom.opChartSubjectsTitle.textContent = tr('chartSubjectsTitle');
+    dom.btnOpChartAll.textContent = tr('selectAll');
+    dom.btnOpChartLuku.textContent = tr('opinnotChartFilterLuku');
+    dom.btnOpChartTaito.textContent = tr('opinnotChartFilterTaito');
+    dom.btnOpChartClear.textContent = tr('clearAll');
+    dom.labelOpChartFullScale.textContent = tr('fullScale410');
+
+    renderCheckinPanel();
+    renderHomeCards();
+    renderKeepaliveSubpage();
+    renderOpinnotView();
   }
 
-  function formatPingTime(isoStr) {
-    if (!isoStr) return '';
-    const d = new Date(isoStr);
-    if (Number.isNaN(d.getTime())) return '';
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
-  }
-
-  function renderKeepaliveBar() {
-    if (!dom.kaDot) return;
-    const ka = window.WilmaKeepalive.normalizeState(state.keepalive);
-    const list = window.WilmaKeepalive.sortInstances(ka.instances);
-    dom.kaToggle.checked = Boolean(ka.enabled);
-
-    const countSuffix = list.length > 1 ? ` (${list.length})` : '';
-    dom.kaDot.className = 'ka-dot';
-    if (!ka.enabled) {
-      dom.kaDot.classList.add('dot-off');
-      dom.kaStatus.textContent = `${tr('kaStatusOff')}${countSuffix}`;
-    } else if (ka.status === 'ok') {
-      dom.kaDot.classList.add('dot-ok');
-      dom.kaStatus.textContent = `${tr('kaStatusRunning')}${countSuffix}`;
-    } else if (ka.status === 'expired') {
-      dom.kaDot.classList.add('dot-expired');
-      dom.kaStatus.textContent = `${tr('kaStatusExpired')}${countSuffix}`;
-    } else if (ka.status === 'error') {
-      dom.kaDot.classList.add('dot-warn');
-      dom.kaStatus.textContent = `${tr('kaStatusError')}${countSuffix}`;
-    } else {
-      dom.kaDot.classList.add('dot-off');
-      dom.kaStatus.textContent = tr('kaStatusWaiting');
-    }
-
-    const timeStr = formatPingTime(ka.lastPingAt);
-    dom.kaTime.textContent = timeStr ? tr('kaLastPing', { time: timeStr }) : tr('kaNeverPinged');
-
-    dom.kaHosts.textContent = '';
-    if (list.length > 0) {
-      for (let i = 0; i < list.length; i += 1) {
-        const inst = list[i];
-        let hostname = inst.origin;
-        try {
-          hostname = new URL(inst.origin).hostname;
-        } catch (_err) {
-          // keep origin
-        }
-
-        const chip = document.createElement('span');
-        chip.className = 'ka-host-chip';
-        const instTime = formatPingTime(inst.lastPingAt);
-        const instStatusLabel = !ka.enabled
-          ? tr('kaStatusOff')
-          : inst.status === 'ok'
-            ? tr('kaStatusRunning')
-            : inst.status === 'expired'
-              ? tr('kaStatusExpired')
-              : tr('kaStatusError');
-        chip.title = instTime ? `${hostname} · ${instStatusLabel} (${instTime})` : `${hostname} · ${instStatusLabel}`;
-
-        const cDot = document.createElement('span');
-        cDot.className = 'ka-chip-dot ';
-        cDot.className += !ka.enabled
-          ? 'dot-off'
-          : inst.status === 'ok'
-            ? 'dot-ok'
-            : inst.status === 'expired'
-              ? 'dot-expired'
-              : 'dot-warn';
-
-        const cName = document.createElement('span');
-        cName.textContent = hostname;
-
-        const cRemove = document.createElement('button');
-        cRemove.type = 'button';
-        cRemove.className = 'ka-chip-remove';
-        cRemove.textContent = '×';
-        cRemove.title = tr('kaRemoveInstance');
-        cRemove.addEventListener('click', () => {
-          if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-            chrome.runtime.sendMessage({ type: 'KEEPALIVE_REMOVE_INSTANCE', origin: inst.origin }, (resp) => {
-              if (chrome.runtime.lastError) return;
-              if (resp && resp.state) {
-                state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
-                renderKeepaliveBar();
-              }
-            });
-          }
-        });
-
-        chip.appendChild(cDot);
-        chip.appendChild(cName);
-        chip.appendChild(cRemove);
-        dom.kaHosts.appendChild(chip);
-      }
-      dom.kaHosts.classList.remove('hidden');
-    } else {
-      dom.kaHosts.classList.add('hidden');
+  function updateSubpageTitle() {
+    if (state.activeView === 'exams') {
+      dom.subpageTitle.textContent = tr('viewTitleExams');
+    } else if (state.activeView === 'keepalive') {
+      dom.subpageTitle.textContent = tr('viewTitleKeepalive');
+    } else if (state.activeView === 'opinnot') {
+      dom.subpageTitle.textContent = tr('viewTitleOpinnot');
     }
   }
 
-  function loadKeepaliveState() {
-    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-      chrome.runtime.sendMessage({ type: 'KEEPALIVE_GET_STATE' }, (resp) => {
-        if (chrome.runtime.lastError) return;
-        if (resp && resp.state) {
-          state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
-          renderKeepaliveBar();
-        }
-      });
+  function switchView(view) {
+    state.activeView = view === 'exams' || view === 'keepalive' || view === 'opinnot' ? view : 'home';
+    const isHome = state.activeView === 'home';
+    const isExams = state.activeView === 'exams';
+    const isKeepalive = state.activeView === 'keepalive';
+    const isOpinnot = state.activeView === 'opinnot';
+
+    dom.topbarHome.classList.toggle('hidden', !isHome);
+    dom.topbarSub.classList.toggle('hidden', isHome);
+    dom.examTopbarActions.classList.toggle('hidden', !isExams);
+    dom.opinnotTopbarActions.classList.toggle('hidden', !isOpinnot);
+
+    dom.viewHome.classList.toggle('hidden', !isHome);
+    dom.viewExams.classList.toggle('hidden', !isExams);
+    dom.viewKeepalive.classList.toggle('hidden', !isKeepalive);
+    dom.viewOpinnot.classList.toggle('hidden', !isOpinnot);
+
+    updateSubpageTitle();
+
+    if (isExams && state.allRows.length > 0 && state.activeTab === 'chart') {
+      renderChart();
+    }
+    if (isKeepalive) {
+      renderKeepaliveSubpage();
+    }
+    if (isOpinnot) {
+      renderOpinnotView();
     }
   }
 
@@ -295,6 +455,1020 @@
     }, 2400);
   }
 
+  // ---- Custom Banner ----
+  function renderBanner() {
+    if (state.customBanner) {
+      dom.bannerImg.src = state.customBanner;
+      dom.bannerImg.classList.remove('hidden');
+      dom.bannerDefault.classList.add('hidden');
+      dom.btnBannerReset.classList.remove('hidden');
+    } else {
+      dom.bannerImg.removeAttribute('src');
+      dom.bannerImg.classList.add('hidden');
+      dom.bannerDefault.classList.remove('hidden');
+      dom.btnBannerReset.classList.add('hidden');
+    }
+  }
+
+  function saveBannerToStorage(dataUrl) {
+    const key = window.WilmaFortune.BANNER_STORAGE_KEY;
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ [key]: dataUrl }, () => {
+        if (chrome.runtime && chrome.runtime.lastError) {
+          showToast(tr('bannerSaveFailed'));
+          return;
+        }
+        state.customBanner = dataUrl;
+        renderBanner();
+        showToast(tr('bannerSaved'));
+      });
+      return;
+    }
+    try {
+      localStorage.setItem(key, dataUrl);
+      state.customBanner = dataUrl;
+      renderBanner();
+      showToast(tr('bannerSaved'));
+    } catch (_err) {
+      showToast(tr('bannerSaveFailed'));
+    }
+  }
+
+  function resetBannerStorage() {
+    const key = window.WilmaFortune.BANNER_STORAGE_KEY;
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.remove(key, () => {
+        state.customBanner = null;
+        renderBanner();
+        showToast(tr('bannerResetDone'));
+      });
+      return;
+    }
+    try {
+      localStorage.removeItem(key);
+    } catch (_e) {
+      // ignore
+    }
+    state.customBanner = null;
+    renderBanner();
+    showToast(tr('bannerResetDone'));
+  }
+
+  function compressStaticImage(dataUrl, mimeType, cb) {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 1200;
+      const scale = img.width > maxW ? maxW / img.width : 1;
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        cb(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const outType = mimeType === 'image/png' ? 'image/jpeg' : mimeType;
+      cb(canvas.toDataURL(outType, 0.86));
+    };
+    img.onerror = () => cb(dataUrl);
+    img.src = dataUrl;
+  }
+
+  function handleBannerFile(file) {
+    if (!file) return;
+    const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.type)) {
+      showToast(tr('bannerInvalidType'));
+      return;
+    }
+    if (file.type === 'image/gif' && file.size > window.WilmaFortune.MAX_BANNER_BYTES) {
+      showToast(tr('bannerTooLarge'));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+      if (!rawDataUrl) return;
+      if (file.type === 'image/gif' || file.size <= 900 * 1024) {
+        if (rawDataUrl.length * 0.75 > window.WilmaFortune.MAX_BANNER_BYTES) {
+          showToast(tr('bannerTooLarge'));
+          return;
+        }
+        saveBannerToStorage(rawDataUrl);
+        return;
+      }
+
+      compressStaticImage(rawDataUrl, file.type, (compressedUrl) => {
+        if (compressedUrl.length * 0.75 > window.WilmaFortune.MAX_BANNER_BYTES) {
+          showToast(tr('bannerTooLarge'));
+          return;
+        }
+        saveBannerToStorage(compressedUrl);
+      });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ---- Daily Check-in & Fortune ----
+  function renderCheckinPanel() {
+    const now = new Date();
+    const todayKey = window.WilmaFortune.getLocalDateKey(now);
+    dom.checkinDate.textContent = window.WilmaFortune.formatDisplayDate(now, state.lang);
+
+    const streak = window.WilmaFortune.getEffectiveStreak(state.checkin, now);
+    if (streak > 0) {
+      dom.checkinStreak.textContent = `🔥 ${tr('streakLabel', { days: streak })}`;
+      dom.checkinStreak.classList.remove('hidden');
+    } else {
+      dom.checkinStreak.classList.add('hidden');
+    }
+
+    const checkedToday = state.checkin && state.checkin.lastCheckInDate === todayKey;
+    dom.checkinBefore.classList.toggle('hidden', checkedToday);
+    dom.checkinAfter.classList.toggle('hidden', !checkedToday);
+
+    if (checkedToday) {
+      const fortune = window.WilmaFortune.getDailyFortune(todayKey, state.lang);
+      dom.fortuneLevel.className = `fortune-level tone-${fortune.tone}`;
+      dom.fortuneLevel.textContent = fortune.level;
+      dom.fortuneGoodText.textContent = fortune.good.join(' · ');
+      dom.fortuneAvoidText.textContent = fortune.avoid.join(' · ');
+    }
+  }
+
+  function handleCheckinClick() {
+    const res = window.WilmaFortune.computeCheckInUpdate(state.checkin, new Date());
+    state.checkin = res.state;
+    const key = window.WilmaFortune.CHECKIN_STORAGE_KEY;
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ [key]: state.checkin });
+    } else {
+      try {
+        localStorage.setItem(key, JSON.stringify(state.checkin));
+      } catch (_e) {
+        // ignore
+      }
+    }
+    renderCheckinPanel();
+  }
+
+  // ---- Home Bento Cards ----
+  function formatPingTime(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  }
+
+  function renderHomeCards() {
+    // Card 1: Exams summary
+    if (state.allRows && state.allRows.length > 0) {
+      const overall = window.WilmaParser.computeOverallStats(state.allRows);
+      if (overall.average !== null) {
+        dom.cardExamsMetric.textContent = tr('cardExamsAvg', { avg: overall.average.toFixed(2) });
+      } else if (overall.pointsAvgPct !== null) {
+        dom.cardExamsMetric.textContent = `${overall.pointsAvgPct.toFixed(1)}%`;
+      } else {
+        dom.cardExamsMetric.textContent = `${overall.gradedCount} / ${overall.totalCount}`;
+      }
+      dom.cardExamsSub.textContent = tr('cardExamsSummary', {
+        count: overall.totalCount,
+        graded: overall.gradedCount
+      });
+    } else {
+      dom.cardExamsMetric.textContent = tr('cardExamsEmpty');
+      dom.cardExamsSub.textContent = tr('cardExamsEmptySub');
+    }
+
+    // Card 2: Keep-alive summary (pure display)
+    const ka = window.WilmaKeepalive.normalizeState(state.keepalive);
+    const list = window.WilmaKeepalive.sortInstances(ka.instances);
+
+    dom.cardKaDot.className = 'ka-dot';
+    dom.cardKaPill.className = 'card-status-pill';
+    if (!ka.enabled) {
+      dom.cardKaDot.classList.add('dot-off');
+      dom.cardKaPill.classList.add('pill-off');
+      dom.cardKaBadge.textContent = tr('cardKaBadgeOff');
+    } else if (ka.status === 'ok') {
+      dom.cardKaDot.classList.add('dot-ok');
+      dom.cardKaPill.classList.add('pill-ok');
+      dom.cardKaBadge.textContent = tr('cardKaBadgeOn');
+    } else if (ka.status === 'expired') {
+      dom.cardKaDot.classList.add('dot-expired');
+      dom.cardKaPill.classList.add('pill-expired');
+      dom.cardKaBadge.textContent = tr('cardKaBadgeExpired');
+    } else if (ka.status === 'error') {
+      dom.cardKaDot.classList.add('dot-warn');
+      dom.cardKaPill.classList.add('pill-warn');
+      dom.cardKaBadge.textContent = tr('cardKaBadgeError');
+    } else {
+      dom.cardKaDot.classList.add('dot-off');
+      dom.cardKaPill.classList.add('pill-off');
+      dom.cardKaBadge.textContent = tr('cardKaBadgeWaiting');
+    }
+
+    if (list.length === 0) {
+      dom.cardKaMetric.textContent = tr('cardKaNoInstances');
+    } else if (list.length === 1) {
+      try {
+        dom.cardKaMetric.textContent = new URL(list[0].origin).hostname;
+      } catch (_e) {
+        dom.cardKaMetric.textContent = list[0].origin;
+      }
+    } else {
+      dom.cardKaMetric.textContent = tr('cardKaInstancesCount', { count: list.length });
+    }
+
+    const timeStr = formatPingTime(ka.lastPingAt);
+    dom.cardKaSub.textContent = timeStr ? tr('kaLastPing', { time: timeStr }) : tr('kaNeverPinged');
+
+    // Card 3: Opinnot & Yhteishaku summary (pure display)
+    if (dom.cardOpinnotMetric) {
+      if (state.opinnotSubjects && state.opinnotSubjects.length > 0) {
+        const metrics = window.WilmaOpinnot.computeYhteishakuMetrics(state.opinnotSubjects, {
+          overrides: state.opinnotOverrides
+        });
+        const lukuStr = metrics.lukuaine.avg !== null ? metrics.lukuaine.avg.toFixed(2) : '-';
+        const allStr = metrics.all.avg !== null ? metrics.all.avg.toFixed(2) : '-';
+        dom.cardOpinnotMetric.textContent = tr('cardOpinnotMetric', { luku: lukuStr, all: allStr });
+        dom.cardOpinnotSub.textContent = tr('cardOpinnotSub', { count: metrics.all.count });
+      } else {
+        dom.cardOpinnotMetric.textContent = tr('cardOpinnotEmpty');
+        dom.cardOpinnotSub.textContent = tr('cardOpinnotEmptySub');
+      }
+    }
+  }
+
+  // ---- Keep-Alive Sub-page ----
+  function renderKeepaliveSubpage() {
+    if (!dom.kaPageDot) return;
+    const ka = window.WilmaKeepalive.normalizeState(state.keepalive);
+    const list = window.WilmaKeepalive.sortInstances(ka.instances);
+    const periodMin = window.WilmaKeepalive.clampPeriodMinutes(ka.periodMinutes);
+    dom.kaToggle.checked = Boolean(ka.enabled);
+    dom.kaPageDesc.textContent = tr('kaPageControlDesc', { min: periodMin });
+    dom.kaToggleLabel.textContent = tr('kaToggleLabel', { min: periodMin });
+    if (document.activeElement !== dom.kaIntervalInput) {
+      dom.kaIntervalInput.value = String(periodMin);
+    }
+    dom.kaPresetGroup.querySelectorAll('.ka-preset-btn').forEach((btn) => {
+      const m = Number(btn.dataset.minutes);
+      btn.classList.toggle('active', m === periodMin);
+    });
+
+    dom.kaPageDot.className = 'ka-dot';
+    if (!ka.enabled) {
+      dom.kaPageDot.classList.add('dot-off');
+      dom.kaPageStatus.textContent = tr('kaStatusOff');
+    } else if (ka.status === 'ok') {
+      dom.kaPageDot.classList.add('dot-ok');
+      dom.kaPageStatus.textContent = tr('kaStatusRunning');
+    } else if (ka.status === 'expired') {
+      dom.kaPageDot.classList.add('dot-expired');
+      dom.kaPageStatus.textContent = tr('kaStatusExpired');
+    } else if (ka.status === 'error') {
+      dom.kaPageDot.classList.add('dot-warn');
+      dom.kaPageStatus.textContent = tr('kaStatusError');
+    } else {
+      dom.kaPageDot.classList.add('dot-off');
+      dom.kaPageStatus.textContent = tr('kaStatusWaiting');
+    }
+
+    const timeStr = formatPingTime(ka.lastPingAt);
+    dom.kaPageTime.textContent = timeStr ? tr('kaLastPing', { time: timeStr }) : tr('kaNeverPinged');
+
+    dom.kaInstancesCount.textContent = String(list.length);
+    dom.kaInstancesList.textContent = '';
+
+    if (list.length === 0) {
+      dom.kaInstancesList.classList.add('hidden');
+      dom.kaInstancesEmpty.classList.remove('hidden');
+      return;
+    }
+
+    dom.kaInstancesList.classList.remove('hidden');
+    dom.kaInstancesEmpty.classList.add('hidden');
+
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < list.length; i += 1) {
+      const inst = list[i];
+      let hostname = inst.origin;
+      try {
+        hostname = new URL(inst.origin).hostname;
+      } catch (_err) {
+        // fallback to origin
+      }
+
+      const row = document.createElement('div');
+      row.className = 'ka-instance-row';
+
+      const left = document.createElement('div');
+      left.className = 'ka-instance-left';
+
+      const dot = document.createElement('span');
+      dot.className = 'ka-dot ';
+      dot.className += !ka.enabled
+        ? 'dot-off'
+        : inst.status === 'ok'
+          ? 'dot-ok'
+          : inst.status === 'expired'
+            ? 'dot-expired'
+            : 'dot-warn';
+
+      const infoWrap = document.createElement('div');
+      const domainEl = document.createElement('div');
+      domainEl.className = 'ka-instance-domain';
+      domainEl.textContent = hostname;
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'ka-instance-meta';
+      const instStatusText = !ka.enabled
+        ? tr('kaStatusOff')
+        : inst.status === 'ok'
+          ? tr('kaStatusRunning')
+          : inst.status === 'expired'
+            ? tr('kaStatusExpired')
+            : tr('kaStatusError');
+      const pTime = formatPingTime(inst.lastPingAt);
+      const okTime = formatPingTime(inst.lastSuccessAt);
+      const metaParts = [instStatusText];
+      if (pTime) metaParts.push(tr('kaLastPing', { time: pTime }));
+      if (okTime && inst.status !== 'ok') metaParts.push(tr('kaLastSuccess', { time: okTime }));
+      metaEl.textContent = metaParts.join(' · ');
+
+      infoWrap.appendChild(domainEl);
+      infoWrap.appendChild(metaEl);
+      left.appendChild(dot);
+      left.appendChild(infoWrap);
+
+      const right = document.createElement('div');
+      right.className = 'ka-instance-right';
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'link-btn';
+      removeBtn.textContent = tr('kaRemoveInstance');
+      removeBtn.addEventListener('click', () => {
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+          chrome.runtime.sendMessage({ type: 'KEEPALIVE_REMOVE_INSTANCE', origin: inst.origin }, (resp) => {
+            if (chrome.runtime.lastError) return;
+            if (resp && resp.state) {
+              state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+              renderHomeCards();
+              renderKeepaliveSubpage();
+            }
+          });
+        }
+      });
+
+      right.appendChild(removeBtn);
+      row.appendChild(left);
+      row.appendChild(right);
+      frag.appendChild(row);
+    }
+
+    dom.kaInstancesList.appendChild(frag);
+  }
+
+  function loadKeepaliveState() {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'KEEPALIVE_GET_STATE' }, (resp) => {
+        if (chrome.runtime.lastError) return;
+        if (resp && resp.state) {
+          state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+          renderHomeCards();
+          renderKeepaliveSubpage();
+        }
+      });
+    }
+  }
+
+  function saveKeepaliveInterval(minutes) {
+    const raw = Number(minutes);
+    if (!Number.isFinite(raw) || raw < 1 || raw > 60 || Math.floor(raw) !== raw) {
+      showToast(tr('kaIntervalInvalid'));
+      return;
+    }
+    const val = window.WilmaKeepalive.clampPeriodMinutes(raw);
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type: 'KEEPALIVE_SET_INTERVAL', periodMinutes: val }, (resp) => {
+        if (chrome.runtime.lastError) return;
+        if (resp && resp.state) {
+          state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
+          renderHomeCards();
+          renderKeepaliveSubpage();
+          showToast(tr('kaIntervalSaved', { min: state.keepalive.periodMinutes }));
+        }
+      });
+    } else {
+      state.keepalive = window.WilmaKeepalive.computeAggregateState(
+        state.keepalive.enabled,
+        state.keepalive.instances,
+        val
+      );
+      renderKeepaliveSubpage();
+      showToast(tr('kaIntervalSaved', { min: val }));
+    }
+  }
+
+  // ---- Independent Opinnot & Yhteishaku Sub-page ----
+  function getOpinnotCategoryLabel(category) {
+    if (category === 'lukuaine') return tr('catLukuaine');
+    if (category === 'taito') return tr('catTaito');
+    if (category === 'valinnainen') return tr('catValinnainen');
+    return tr('catOther');
+  }
+
+  function getIncludedIdsForPreset(preset) {
+    const list = state.opinnotSubjects || [];
+    const set = new Set();
+    if (preset === 'custom') {
+      state.opinnotCustomIncluded.forEach((id) => set.add(id));
+      return set;
+    }
+    for (let i = 0; i < list.length; i += 1) {
+      const s = list[i];
+      if (s.gradeNumeric === null || s.category === 'other') continue;
+      if (preset === 'luma' && s.isLuma) set.add(s.id);
+      else if (preset === 'lang' && s.isLanguage) set.add(s.id);
+      else if (preset === 'lukuaine' && s.category === 'lukuaine') set.add(s.id);
+      else if (preset === 'all' && (s.category === 'lukuaine' || s.category === 'taito')) set.add(s.id);
+    }
+    return set;
+  }
+
+  function applyOpinnotPreset(preset) {
+    state.opinnotPreset = preset;
+    if (preset !== 'custom') {
+      state.opinnotCustomIncluded = getIncludedIdsForPreset(preset);
+    }
+    renderOpinnotYhteishaku();
+  }
+
+  function showOpinnotEmpty(titleKey, descKey) {
+    state.opinnotEmptyTitleKey = titleKey || 'opinnotNoTableTitle';
+    state.opinnotEmptyDescKey = descKey || 'opinnotNoTableDesc';
+    dom.opinnotEmptyTitle.textContent = tr(state.opinnotEmptyTitleKey);
+    dom.opinnotEmptyDesc.textContent = tr(state.opinnotEmptyDescKey);
+    dom.opinnotEmptyState.classList.remove('hidden');
+    dom.opinnotContent.classList.add('hidden');
+  }
+
+  function showOpinnotContent() {
+    state.opinnotEmptyTitleKey = null;
+    state.opinnotEmptyDescKey = null;
+    dom.opinnotEmptyState.classList.add('hidden');
+    dom.opinnotContent.classList.remove('hidden');
+  }
+
+  function loadOpinnotPayload(payload) {
+    state.opinnotSubjects = Array.isArray(payload.subjects) ? payload.subjects : [];
+    state.opinnotMeta = payload.meta || {};
+    state.opinnotOverrides = {};
+
+    const validIds = new Set(state.opinnotSubjects.map((s) => s.id));
+    Object.keys(state.opinnotWeights).forEach((id) => {
+      if (!validIds.has(id)) delete state.opinnotWeights[id];
+    });
+
+    const plottable = state.opinnotSubjects
+      .filter((s) => s.category === 'lukuaine' && (s.gradeNumeric !== null || (s.courses || []).some((c) => c.gradeNumeric !== null)))
+      .map((s) => s.id);
+    state.opinnotChartSelected = new Set(plottable);
+    state.opinnotCustomIncluded = getIncludedIdsForPreset(state.opinnotPreset === 'custom' ? 'luma' : state.opinnotPreset);
+
+    renderHomeCards();
+    renderOpinnotView();
+  }
+
+  function saveOpinnotToStorage(payload) {
+    const key = window.WilmaOpinnot.OPINNOT_STORAGE_KEY;
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ [key]: payload });
+    }
+  }
+
+  async function scrapeOpinnotActiveTab(options) {
+    const opts = options || {};
+    const silent = Boolean(opts.silent);
+
+    if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.scripting) {
+      if (!silent && state.opinnotSubjects.length === 0) {
+        showOpinnotEmpty('opinnotNoTableTitle', 'opinnotNoTableDesc');
+      }
+      return;
+    }
+
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const activeTab = tabs && tabs[0];
+      if (!activeTab || !activeTab.id) return;
+      const url = activeTab.url || '';
+      if (/^(chrome|edge|about|devtools):/i.test(url)) return;
+
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        files: ['lib/opinnot.js']
+      });
+
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: activeTab.id },
+        func: () => {
+          if (!window.WilmaOpinnot) {
+            return { ok: false, errorCode: 'NO_DOC' };
+          }
+          return window.WilmaOpinnot.extractOpinnotFromDocument(document);
+        }
+      });
+
+      const res = results && results[0] ? results[0].result : null;
+      if (!res || !res.ok || !Array.isArray(res.subjects) || res.subjects.length === 0) {
+        if (!silent || state.opinnotSubjects.length === 0) {
+          showOpinnotEmpty('opinnotNoTableTitle', 'opinnotNoTableDesc');
+        }
+        return;
+      }
+
+      res.meta = Object.assign({}, res.meta, { sourceType: 'page' });
+      saveOpinnotToStorage(res);
+      loadOpinnotPayload(res);
+      if (!silent) {
+        showToast(tr('opinnotImported', { count: res.subjects.length, name: 'Wilma' }));
+      }
+    } catch (_err) {
+      if (!silent && state.opinnotSubjects.length === 0) {
+        showOpinnotEmpty('opinnotNoTableTitle', 'opinnotNoTableDesc');
+      }
+    }
+  }
+
+  function handleOpinnotHtmlFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const html = String(reader.result || '');
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(html, 'text/html');
+        const res = window.WilmaOpinnot.extractOpinnotFromDocument(doc);
+        if (!res || !res.ok || !Array.isArray(res.subjects) || res.subjects.length === 0) {
+          showToast(tr('opinnotHtmlNoTable'));
+          return;
+        }
+        res.meta = Object.assign({}, res.meta, { sourceType: 'file', fileName: file.name });
+        saveOpinnotToStorage(res);
+        loadOpinnotPayload(res);
+        showToast(tr('opinnotImported', { count: res.subjects.length, name: file.name }));
+      } catch (err) {
+        showToast(tr('toastParseFailed', { msg: err.message }));
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function renderOpinnotSimBar() {
+    const overrideCount = Object.keys(state.opinnotOverrides).length;
+    dom.opinnotSimBar.classList.toggle('hidden', overrideCount === 0);
+    if (overrideCount > 0) {
+      dom.opinnotSimText.textContent = tr('simBannerText', { count: overrideCount });
+    }
+  }
+
+  function getSubjectWeight(subjectId) {
+    if (!Object.prototype.hasOwnProperty.call(state.opinnotWeights, subjectId)) {
+      return 1;
+    }
+    return window.WilmaOpinnot.parseWeight(state.opinnotWeights[subjectId]);
+  }
+
+  function updateWeightedSummaryDisplay() {
+    document.querySelectorAll('.yh-preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.preset === state.opinnotPreset);
+    });
+
+    const includedSet = getIncludedIdsForPreset(state.opinnotPreset);
+    const weighted = window.WilmaOpinnot.computeWeightedAverage(
+      state.opinnotSubjects,
+      includedSet,
+      state.opinnotWeights,
+      state.opinnotOverrides
+    );
+
+    dom.yhWeightedVal.textContent = weighted.avg !== null ? weighted.avg.toFixed(2) : '-';
+    dom.yhWeightedMeta.textContent = tr('yhWeightedResult', {
+      avg: weighted.avg !== null ? weighted.avg.toFixed(2) : '-',
+      count: weighted.subjectCount,
+      weight: weighted.totalWeight
+    });
+
+    return includedSet;
+  }
+
+  function renderOpinnotYhteishaku() {
+    const metrics = window.WilmaOpinnot.computeYhteishakuMetrics(state.opinnotSubjects, {
+      overrides: state.opinnotOverrides,
+      includeGradBonus: state.opinnotBonusGrad,
+      includeFirstChoiceBonus: state.opinnotBonusFirstChoice
+    });
+
+    dom.yhLukuVal.textContent = metrics.lukuaine.avg !== null ? metrics.lukuaine.avg.toFixed(2) : '-';
+    dom.yhLukuSub.textContent = tr('yhLukuaineSub', { count: metrics.lukuaine.count });
+
+    dom.yhAllVal.textContent = metrics.all.avg !== null ? metrics.all.avg.toFixed(2) : '-';
+    dom.yhAllSub.textContent = tr('yhAllSub', { count: metrics.all.count });
+
+    dom.yhTaitoVal.textContent = metrics.taito.top3Avg !== null ? metrics.taito.top3Avg.toFixed(2) : '-';
+    dom.yhTaitoSub.textContent = tr('yhTaitoSub', {
+      top3: metrics.taito.top3Grades.length > 0 ? metrics.taito.top3Grades.join(', ') : '-',
+      all: metrics.taito.avg !== null ? metrics.taito.avg.toFixed(2) : '-'
+    });
+
+    const maxPts = 24 + metrics.ammatillinen.gradBonus + metrics.ammatillinen.firstChoiceBonus;
+    dom.yhAmmVal.textContent = `${metrics.ammatillinen.totalPoints} / ${maxPts} p`;
+    dom.yhAmmSub.textContent = tr('yhAmmatillinenSub', {
+      school: metrics.ammatillinen.schoolPoints,
+      yleinen: metrics.ammatillinen.yleinenPoints,
+      taito: metrics.ammatillinen.painotettavatPoints
+    });
+
+    dom.yhBonusGrad.checked = state.opinnotBonusGrad;
+    dom.yhBonusFirst.checked = state.opinnotBonusFirstChoice;
+
+    const includedSet = updateWeightedSummaryDisplay();
+
+    // Interactive subject chips for custom inclusion & custom numeric weight input
+    dom.yhWeightChips.textContent = '';
+    const frag = document.createDocumentFragment();
+    const numericSubjects = state.opinnotSubjects.filter((s) => s.gradeNumeric !== null && s.category !== 'other');
+    for (let i = 0; i < numericSubjects.length; i += 1) {
+      const s = numericSubjects[i];
+      const included = includedSet.has(s.id);
+      const currentWeight = getSubjectWeight(s.id);
+      const effGrade = window.WilmaOpinnot.getEffectiveGrade(s, state.opinnotOverrides);
+
+      const chip = document.createElement('div');
+      chip.className = included ? 'yh-chip is-included' : 'yh-chip';
+
+      const nameBtn = document.createElement('button');
+      nameBtn.type = 'button';
+      nameBtn.className = 'yh-chip-name';
+      nameBtn.textContent = `${s.name} (${effGrade})`;
+      nameBtn.addEventListener('click', () => {
+        const nextSet = getIncludedIdsForPreset(state.opinnotPreset);
+        if (nextSet.has(s.id)) {
+          nextSet.delete(s.id);
+        } else {
+          nextSet.add(s.id);
+        }
+        state.opinnotPreset = 'custom';
+        state.opinnotCustomIncluded = nextSet;
+        renderOpinnotYhteishaku();
+      });
+
+      const wWrap = document.createElement('label');
+      wWrap.className = currentWeight !== 1 ? 'yh-chip-weight-wrap is-custom-weight' : 'yh-chip-weight-wrap';
+      wWrap.addEventListener('click', (e) => e.stopPropagation());
+
+      const wPrefix = document.createElement('span');
+      wPrefix.className = 'yh-chip-x';
+      wPrefix.textContent = '×';
+
+      const wInput = document.createElement('input');
+      wInput.type = 'number';
+      wInput.className = 'yh-chip-weight-input';
+      wInput.min = '0';
+      wInput.max = '100';
+      wInput.step = 'any';
+      wInput.inputMode = 'decimal';
+      wInput.value = String(currentWeight);
+      wInput.setAttribute('aria-label', `${s.name} ${tr('simColWeight')}`);
+      wInput.addEventListener('click', (e) => e.stopPropagation());
+
+      wInput.addEventListener('input', () => {
+        const raw = wInput.value.trim();
+        if (raw === '') {
+          delete state.opinnotWeights[s.id];
+          wWrap.classList.remove('is-custom-weight');
+          updateWeightedSummaryDisplay();
+          return;
+        }
+        const parsed = Number(raw.replace(',', '.'));
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          const w = window.WilmaOpinnot.parseWeight(parsed);
+          if (w === 1) {
+            delete state.opinnotWeights[s.id];
+          } else {
+            state.opinnotWeights[s.id] = w;
+          }
+          wWrap.classList.toggle('is-custom-weight', w !== 1);
+          if (w !== 1 && !chip.classList.contains('is-included')) {
+            const nextSet = getIncludedIdsForPreset(state.opinnotPreset);
+            nextSet.add(s.id);
+            state.opinnotPreset = 'custom';
+            state.opinnotCustomIncluded = nextSet;
+            chip.classList.add('is-included');
+          }
+          updateWeightedSummaryDisplay();
+        }
+      });
+
+      const commitChipWeight = () => {
+        const raw = wInput.value.trim();
+        const normalized = raw === '' ? 1 : window.WilmaOpinnot.parseWeight(raw);
+        if (normalized === 1) {
+          delete state.opinnotWeights[s.id];
+        } else {
+          state.opinnotWeights[s.id] = normalized;
+        }
+        wInput.value = String(normalized);
+        wWrap.classList.toggle('is-custom-weight', normalized !== 1);
+        updateWeightedSummaryDisplay();
+        renderOpinnotSubjectsTable();
+      };
+
+      wInput.addEventListener('change', commitChipWeight);
+      wInput.addEventListener('blur', commitChipWeight);
+
+      wWrap.appendChild(wPrefix);
+      wWrap.appendChild(wInput);
+
+      chip.appendChild(nameBtn);
+      chip.appendChild(wWrap);
+      frag.appendChild(chip);
+    }
+    dom.yhWeightChips.appendChild(frag);
+  }
+
+  function renderOpinnotSubjectsTable() {
+    dom.opinnotSubjectsTbody.textContent = '';
+    const frag = document.createDocumentFragment();
+    const list = state.opinnotSubjects || [];
+
+    for (let i = 0; i < list.length; i += 1) {
+      const s = list[i];
+      const trEl = document.createElement('tr');
+
+      const tdName = document.createElement('td');
+      tdName.className = 'col-subject';
+      tdName.textContent = s.name;
+      if (s.groupName) {
+        tdName.title = s.groupName;
+      }
+      trEl.appendChild(tdName);
+
+      const tdCat = document.createElement('td');
+      tdCat.className = 'td-center';
+      const badge = document.createElement('span');
+      badge.className = `cat-badge cat-${s.category}`;
+      badge.textContent = getOpinnotCategoryLabel(s.category);
+      tdCat.appendChild(badge);
+      trEl.appendChild(tdCat);
+
+      const tdCourses = document.createElement('td');
+      tdCourses.className = 'course-trail';
+      if (s.courses && s.courses.length > 0) {
+        tdCourses.textContent = s.courses
+          .map((c) => `${c.code || c.stageLabel}: ${c.gradeRaw || '-'}`)
+          .join(' → ');
+      } else {
+        tdCourses.textContent = '-';
+      }
+      trEl.appendChild(tdCourses);
+
+      const tdGrade = document.createElement('td');
+      tdGrade.className = 'td-center';
+      if (s.gradeNumeric !== null && s.category !== 'other') {
+        const wrap = document.createElement('div');
+        wrap.className = 'sim-grade-wrap';
+
+        const sel = document.createElement('select');
+        const isModified = Object.prototype.hasOwnProperty.call(state.opinnotOverrides, s.id);
+        const effVal = window.WilmaOpinnot.getEffectiveGrade(s, state.opinnotOverrides);
+        sel.className = isModified ? 'sim-grade-select is-modified' : 'sim-grade-select';
+
+        for (let g = 10; g >= 4; g -= 1) {
+          const opt = document.createElement('option');
+          opt.value = String(g);
+          opt.textContent = String(g);
+          if (Math.round(effVal) === g) opt.selected = true;
+          sel.appendChild(opt);
+        }
+
+        sel.addEventListener('change', () => {
+          const chosen = Number(sel.value);
+          if (chosen === s.gradeNumeric) {
+            delete state.opinnotOverrides[s.id];
+          } else {
+            state.opinnotOverrides[s.id] = chosen;
+          }
+          renderOpinnotSimBar();
+          renderOpinnotYhteishaku();
+          renderOpinnotSubjectsTable();
+          renderHomeCards();
+        });
+
+        wrap.appendChild(sel);
+        if (isModified) {
+          const actual = document.createElement('span');
+          actual.className = 'sim-actual-tag';
+          actual.textContent = tr('simRealLabel', { val: s.gradeNumeric });
+          wrap.appendChild(actual);
+        }
+        tdGrade.appendChild(wrap);
+      } else {
+        const pill = document.createElement('span');
+        pill.className = 'grade-pill pill-gray';
+        pill.textContent = s.gradeRaw || '-';
+        tdGrade.appendChild(pill);
+      }
+      trEl.appendChild(tdGrade);
+
+      const tdWeight = document.createElement('td');
+      tdWeight.className = 'td-center';
+      if (s.gradeNumeric !== null && s.category !== 'other') {
+        const currentWeight = getSubjectWeight(s.id);
+        const wInput = document.createElement('input');
+        wInput.type = 'number';
+        wInput.className = currentWeight !== 1 ? 'weight-input is-custom-weight' : 'weight-input';
+        wInput.min = '0';
+        wInput.max = '100';
+        wInput.step = 'any';
+        wInput.inputMode = 'decimal';
+        wInput.value = String(currentWeight);
+        wInput.setAttribute('aria-label', `${s.name} ${tr('simColWeight')}`);
+
+        wInput.addEventListener('input', () => {
+          const raw = wInput.value.trim();
+          if (raw === '') {
+            delete state.opinnotWeights[s.id];
+            wInput.classList.remove('is-custom-weight');
+            updateWeightedSummaryDisplay();
+            return;
+          }
+          const parsed = Number(raw.replace(',', '.'));
+          if (Number.isFinite(parsed) && parsed >= 0) {
+            const w = window.WilmaOpinnot.parseWeight(parsed);
+            if (w === 1) {
+              delete state.opinnotWeights[s.id];
+            } else {
+              state.opinnotWeights[s.id] = w;
+            }
+            wInput.classList.toggle('is-custom-weight', w !== 1);
+            updateWeightedSummaryDisplay();
+          }
+        });
+
+        const commitTableWeight = () => {
+          const raw = wInput.value.trim();
+          const normalized = raw === '' ? 1 : window.WilmaOpinnot.parseWeight(raw);
+          if (normalized === 1) {
+            delete state.opinnotWeights[s.id];
+          } else {
+            state.opinnotWeights[s.id] = normalized;
+          }
+          wInput.value = String(normalized);
+          wInput.classList.toggle('is-custom-weight', normalized !== 1);
+          renderOpinnotYhteishaku();
+        };
+
+        wInput.addEventListener('change', commitTableWeight);
+        wInput.addEventListener('blur', commitTableWeight);
+
+        tdWeight.appendChild(wInput);
+      } else {
+        tdWeight.textContent = '-';
+      }
+      trEl.appendChild(tdWeight);
+
+      frag.appendChild(trEl);
+    }
+
+    dom.opinnotSubjectsTbody.appendChild(frag);
+  }
+
+  function renderOpinnotChartSidebar() {
+    dom.opChartSubjectList.textContent = '';
+    const list = (state.opinnotSubjects || []).filter((s) => s.category !== 'other');
+    const colorMap = window.WilmaChart.getSubjectColorMap(state.opinnotSubjects.map((s) => s.name));
+    const frag = document.createDocumentFragment();
+
+    for (let i = 0; i < list.length; i += 1) {
+      const s = list[i];
+      const numericCount = (s.courses || []).filter((c) => typeof c.gradeNumeric === 'number').length || (s.gradeNumeric !== null ? 1 : 0);
+      const item = document.createElement('label');
+      item.className = numericCount === 0 ? 'subject-check-item is-disabled' : 'subject-check-item';
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = state.opinnotChartSelected.has(s.id);
+      cb.addEventListener('change', () => {
+        if (cb.checked) state.opinnotChartSelected.add(s.id);
+        else state.opinnotChartSelected.delete(s.id);
+        renderOpinnotChart();
+      });
+
+      const swatch = document.createElement('span');
+      swatch.className = 'subject-swatch';
+      swatch.style.backgroundColor = colorMap[s.name] || '#3b5bdb';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'subject-check-name';
+      nameSpan.textContent = s.name;
+      nameSpan.title = s.name;
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'subject-check-count';
+      countSpan.textContent = String(numericCount);
+
+      item.appendChild(cb);
+      item.appendChild(swatch);
+      item.appendChild(nameSpan);
+      item.appendChild(countSpan);
+      frag.appendChild(item);
+    }
+
+    dom.opChartSubjectList.appendChild(frag);
+  }
+
+  function renderOpinnotChart() {
+    const chartData = window.WilmaChart.prepareStageChartData(
+      state.opinnotSubjects,
+      state.opinnotChartSelected,
+      { fullScale: state.opinnotChartFullScale }
+    );
+
+    if (state.opinnotChartSelected.size === 0) {
+      dom.opChartCanvas.textContent = '';
+      dom.opChartTooltip.classList.add('hidden');
+      dom.opChartEmpty.textContent = tr('opinnotChartEmptyNoSel');
+      dom.opChartEmpty.classList.remove('hidden');
+      return;
+    }
+
+    if (chartData.totalPoints === 0) {
+      dom.opChartCanvas.textContent = '';
+      dom.opChartTooltip.classList.add('hidden');
+      dom.opChartEmpty.textContent = tr('opinnotChartEmptyNoData');
+      dom.opChartEmpty.classList.remove('hidden');
+      return;
+    }
+
+    dom.opChartEmpty.classList.add('hidden');
+    window.WilmaChart.renderStageLineChart(dom.opChartCanvas, dom.opChartTooltip, chartData, {
+      stagePrefix: tr('opinnotStagePrefix'),
+      stageLabel: tr('opinnotTooltipStage'),
+      gradeLabel: tr('colGrade'),
+      avgText: chartData.overallAvg !== null ? tr('chartAvgLine', { avg: chartData.overallAvg.toFixed(2) }) : ''
+    });
+  }
+
+  function switchOpinnotTab(tab) {
+    state.opinnotActiveTab = tab;
+    const isYh = tab === 'yh';
+    const isSubj = tab === 'subjects';
+    const isChart = tab === 'chart';
+
+    dom.opinnotTabYh.classList.toggle('active', isYh);
+    dom.opinnotTabYh.setAttribute('aria-selected', String(isYh));
+    dom.opinnotTabSubjects.classList.toggle('active', isSubj);
+    dom.opinnotTabSubjects.setAttribute('aria-selected', String(isSubj));
+    dom.opinnotTabChart.classList.toggle('active', isChart);
+    dom.opinnotTabChart.setAttribute('aria-selected', String(isChart));
+
+    dom.opinnotPanelYh.classList.toggle('hidden', !isYh);
+    dom.opinnotPanelSubjects.classList.toggle('hidden', !isSubj);
+    dom.opinnotPanelChart.classList.toggle('hidden', !isChart);
+
+    if (isChart && state.opinnotSubjects.length > 0 && state.activeView === 'opinnot') {
+      renderOpinnotChart();
+    }
+  }
+
+  function renderOpinnotView() {
+    if (!dom.opinnotContent) return;
+    if (!state.opinnotSubjects || state.opinnotSubjects.length === 0) {
+      showOpinnotEmpty(
+        state.opinnotEmptyTitleKey || 'opinnotNoTableTitle',
+        state.opinnotEmptyDescKey || 'opinnotNoTableDesc'
+      );
+      return;
+    }
+    showOpinnotContent();
+    renderOpinnotSimBar();
+    renderOpinnotYhteishaku();
+    renderOpinnotSubjectsTable();
+    renderOpinnotChartSidebar();
+    if (state.activeView === 'opinnot' && state.opinnotActiveTab === 'chart') {
+      renderOpinnotChart();
+    }
+  }
+
+  // ---- Exams Sub-page Logic ----
   function showEmptyState(titleKey, descKey, vars) {
     state.emptyStateTitleKey = titleKey || 'noTableTitle';
     state.emptyStateDescKey = descKey || 'noTableDesc';
@@ -304,7 +1478,7 @@
     dom.emptyState.classList.remove('hidden');
     dom.mainContent.classList.add('hidden');
     dom.footerBar.classList.add('hidden');
-    dom.metaSubtitle.textContent = tr('notLoaded');
+    dom.examMetaBar.classList.add('hidden');
   }
 
   function showMainContent() {
@@ -314,6 +1488,7 @@
     dom.emptyState.classList.add('hidden');
     dom.mainContent.classList.remove('hidden');
     dom.footerBar.classList.remove('hidden');
+    dom.examMetaBar.classList.remove('hidden');
   }
 
   function formatNumber(val, digits) {
@@ -783,6 +1958,7 @@
   }
 
   function render() {
+    renderHomeCards();
     if (!state.allRows || state.allRows.length === 0) {
       return;
     }
@@ -797,7 +1973,7 @@
     renderDetailTable(sorted);
     renderStatsTable(filtered);
     renderChartSidebar();
-    if (state.activeTab === 'chart') {
+    if (state.activeView === 'exams' && state.activeTab === 'chart') {
       renderChart();
     }
     updateFooterStatus();
@@ -821,7 +1997,7 @@
     dom.panelChart.classList.toggle('hidden', !isChart);
     dom.filterBar.classList.toggle('hidden', !isDetail);
 
-    if (isChart && state.allRows.length > 0) {
+    if (isChart && state.allRows.length > 0 && state.activeView === 'exams') {
       renderChart();
     }
     updateFooterStatus();
@@ -871,6 +2047,7 @@
     state.allRows = Array.isArray(payload.rows) ? payload.rows : [];
     state.meta = payload.meta || {};
     if (state.allRows.length === 0) {
+      renderHomeCards();
       showEmptyState('emptyTableTitle', 'emptyTableDesc');
       return;
     }
@@ -882,9 +2059,14 @@
     render();
   }
 
-  async function scrapeActiveTab() {
+  async function scrapeActiveTab(options) {
+    const opts = options || {};
+    const silent = Boolean(opts.silent);
+
     if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.scripting) {
-      showEmptyState('noEnvTitle', 'noEnvDesc');
+      if (!silent && state.allRows.length === 0) {
+        showEmptyState('noEnvTitle', 'noEnvDesc');
+      }
       return;
     }
 
@@ -892,13 +2074,17 @@
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
       const activeTab = tabs && tabs[0];
       if (!activeTab || !activeTab.id) {
-        showEmptyState('noTabTitle', 'noTabDesc');
+        if (!silent && state.allRows.length === 0) {
+          showEmptyState('noTabTitle', 'noTabDesc');
+        }
         return;
       }
 
       const url = activeTab.url || '';
       if (/^(chrome|edge|about|devtools):/i.test(url)) {
-        showEmptyState('restrictedTitle', 'restrictedDesc');
+        if (!silent && state.allRows.length === 0) {
+          showEmptyState('restrictedTitle', 'restrictedDesc');
+        }
         return;
       }
 
@@ -919,8 +2105,10 @@
 
       const res = results && results[0] ? results[0].result : null;
       if (!res || !res.ok) {
-        const descKey = res && res.errorCode === 'NO_DOC' ? 'noDocError' : 'noTableError';
-        showEmptyState('noTableTitle', descKey);
+        if (!silent || state.allRows.length === 0) {
+          const descKey = res && res.errorCode === 'NO_DOC' ? 'noDocError' : 'noTableError';
+          showEmptyState('noTableTitle', descKey);
+        }
         return;
       }
 
@@ -933,11 +2121,15 @@
           if (chrome.runtime.lastError) return;
           if (resp && resp.state) {
             state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
-            renderKeepaliveBar();
+            renderHomeCards();
+            renderKeepaliveSubpage();
           }
         });
       }
     } catch (err) {
+      if (silent && state.allRows.length > 0) {
+        return;
+      }
       const msg = String(err && err.message ? err.message : err);
       if (msg.includes('Cannot access contents of the page') || msg.includes('file://')) {
         showEmptyState('filePermTitle', 'filePermDesc');
@@ -1030,6 +2222,13 @@
   }
 
   function bindEvents() {
+    // Navigation
+    dom.btnBackHome.addEventListener('click', () => switchView('home'));
+    dom.cardExams.addEventListener('click', () => switchView('exams'));
+    dom.cardKeepalive.addEventListener('click', () => switchView('keepalive'));
+    dom.cardOpinnot.addEventListener('click', () => switchView('opinnot'));
+
+    // Language switch
     dom.langSelect.addEventListener('change', (e) => {
       state.lang = window.WilmaI18n.normalizeLang(e.target.value);
       saveLang(state.lang);
@@ -1041,6 +2240,15 @@
       }
     });
 
+    // Banner & Check-in
+    dom.inputBannerFile.addEventListener('change', (e) => {
+      handleBannerFile(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
+    dom.btnBannerReset.addEventListener('click', resetBannerStorage);
+    dom.btnCheckin.addEventListener('click', handleCheckinClick);
+
+    // Exams Topbar & Empty State
     dom.btnRescrape.addEventListener('click', () => {
       if (state.isTabMode && typeof chrome !== 'undefined' && chrome.storage) {
         chrome.storage.local.get(STORAGE_KEY, (data) => {
@@ -1048,15 +2256,15 @@
             loadPayload(data[STORAGE_KEY]);
             showToast(tr('toastRefreshed'));
           } else {
-            scrapeActiveTab();
+            scrapeActiveTab({ silent: false });
           }
         });
       } else {
-        scrapeActiveTab();
+        scrapeActiveTab({ silent: false });
       }
     });
 
-    dom.btnRetryEmpty.addEventListener('click', scrapeActiveTab);
+    dom.btnRetryEmpty.addEventListener('click', () => scrapeActiveTab({ silent: false }));
 
     dom.inputHtmlFile.addEventListener('change', (e) => {
       handleHtmlFile(e.target.files && e.target.files[0]);
@@ -1069,19 +2277,15 @@
 
     dom.btnOpenTab.addEventListener('click', () => {
       if (typeof chrome !== 'undefined' && chrome.tabs && chrome.runtime) {
-        chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?mode=tab') });
+        const viewParam = encodeURIComponent(state.activeView);
+        chrome.tabs.create({ url: chrome.runtime.getURL(`popup.html?mode=tab&view=${viewParam}`) });
       }
     });
 
-    dom.tabDetail.addEventListener('click', () => {
-      switchTab('detail');
-    });
-    dom.tabStats.addEventListener('click', () => {
-      switchTab('stats');
-    });
-    dom.tabChart.addEventListener('click', () => {
-      switchTab('chart');
-    });
+    // Exams Tabs & Filters
+    dom.tabDetail.addEventListener('click', () => switchTab('detail'));
+    dom.tabStats.addEventListener('click', () => switchTab('stats'));
+    dom.tabChart.addEventListener('click', () => switchTab('chart'));
 
     dom.filterSubject.addEventListener('change', (e) => {
       state.subjectFilter = e.target.value;
@@ -1131,8 +2335,10 @@
     });
 
     window.addEventListener('resize', () => {
-      if (state.activeTab === 'chart' && state.allRows.length > 0) {
+      if (state.activeView === 'exams' && state.activeTab === 'chart' && state.allRows.length > 0) {
         renderChart();
+      } else if (state.activeView === 'opinnot' && state.opinnotActiveTab === 'chart' && state.opinnotSubjects.length > 0) {
+        renderOpinnotChart();
       }
     });
 
@@ -1140,6 +2346,102 @@
     dom.btnCsv.addEventListener('click', handleExportCsv);
     dom.btnCopy.addEventListener('click', handleCopyTsv);
 
+    // Opinnot topbar, tabs, bonuses, presets, What-if & chart controls
+    dom.btnOpinnotRescrape.addEventListener('click', () => {
+      if (state.isTabMode && typeof chrome !== 'undefined' && chrome.storage) {
+        chrome.storage.local.get(window.WilmaOpinnot.OPINNOT_STORAGE_KEY, (data) => {
+          const cached = data && data[window.WilmaOpinnot.OPINNOT_STORAGE_KEY];
+          if (cached && Array.isArray(cached.subjects) && cached.subjects.length > 0) {
+            loadOpinnotPayload(cached);
+            showToast(tr('toastRefreshed'));
+          } else {
+            scrapeOpinnotActiveTab({ silent: false });
+          }
+        });
+      } else {
+        scrapeOpinnotActiveTab({ silent: false });
+      }
+    });
+    dom.btnOpinnotRetry.addEventListener('click', () => scrapeOpinnotActiveTab({ silent: false }));
+    dom.inputOpinnotHtmlFile.addEventListener('change', (e) => {
+      handleOpinnotHtmlFile(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
+    dom.inputOpinnotHtmlEmpty.addEventListener('change', (e) => {
+      handleOpinnotHtmlFile(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
+
+    dom.opinnotTabYh.addEventListener('click', () => switchOpinnotTab('yh'));
+    dom.opinnotTabSubjects.addEventListener('click', () => switchOpinnotTab('subjects'));
+    dom.opinnotTabChart.addEventListener('click', () => switchOpinnotTab('chart'));
+
+    dom.btnOpinnotSimReset.addEventListener('click', () => {
+      state.opinnotOverrides = {};
+      renderOpinnotView();
+      renderHomeCards();
+    });
+
+    dom.yhBonusGrad.addEventListener('change', (e) => {
+      state.opinnotBonusGrad = e.target.checked;
+      renderOpinnotYhteishaku();
+    });
+    dom.yhBonusFirst.addEventListener('change', (e) => {
+      state.opinnotBonusFirstChoice = e.target.checked;
+      renderOpinnotYhteishaku();
+    });
+
+    document.querySelectorAll('.yh-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyOpinnotPreset(btn.dataset.preset);
+      });
+    });
+
+    dom.btnOpChartAll.addEventListener('click', () => {
+      state.opinnotChartSelected = new Set(
+        state.opinnotSubjects.filter((s) => s.category !== 'other').map((s) => s.id)
+      );
+      renderOpinnotChartSidebar();
+      renderOpinnotChart();
+    });
+    dom.btnOpChartLuku.addEventListener('click', () => {
+      state.opinnotChartSelected = new Set(
+        state.opinnotSubjects.filter((s) => s.category === 'lukuaine').map((s) => s.id)
+      );
+      renderOpinnotChartSidebar();
+      renderOpinnotChart();
+    });
+    dom.btnOpChartTaito.addEventListener('click', () => {
+      state.opinnotChartSelected = new Set(
+        state.opinnotSubjects.filter((s) => s.category === 'taito').map((s) => s.id)
+      );
+      renderOpinnotChartSidebar();
+      renderOpinnotChart();
+    });
+    dom.btnOpChartClear.addEventListener('click', () => {
+      state.opinnotChartSelected = new Set();
+      renderOpinnotChartSidebar();
+      renderOpinnotChart();
+    });
+    dom.opChartFullScale.addEventListener('change', (e) => {
+      state.opinnotChartFullScale = e.target.checked;
+      renderOpinnotChart();
+    });
+
+    // Keep-Alive Sub-page controls & custom interval
+    dom.kaPresetGroup.querySelectorAll('.ka-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        saveKeepaliveInterval(Number(btn.dataset.minutes));
+      });
+    });
+    dom.btnKaIntervalSave.addEventListener('click', () => {
+      saveKeepaliveInterval(dom.kaIntervalInput.value);
+    });
+    dom.kaIntervalInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        saveKeepaliveInterval(dom.kaIntervalInput.value);
+      }
+    });
     dom.kaToggle.addEventListener('change', (e) => {
       const enabled = e.target.checked;
       if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
@@ -1147,7 +2449,8 @@
           if (chrome.runtime.lastError) return;
           if (resp && resp.state) {
             state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
-            renderKeepaliveBar();
+            renderHomeCards();
+            renderKeepaliveSubpage();
           }
         });
       }
@@ -1161,7 +2464,8 @@
           if (chrome.runtime.lastError) return;
           if (resp && resp.state) {
             state.keepalive = window.WilmaKeepalive.normalizeState(resp.state);
-            renderKeepaliveBar();
+            renderHomeCards();
+            renderKeepaliveSubpage();
           }
         });
       }
@@ -1172,10 +2476,60 @@
         if (areaName === 'local' && changes[window.WilmaKeepalive.STATE_STORAGE_KEY]) {
           const nextVal = changes[window.WilmaKeepalive.STATE_STORAGE_KEY].newValue;
           state.keepalive = window.WilmaKeepalive.normalizeState(nextVal || {});
-          renderKeepaliveBar();
+          renderHomeCards();
+          renderKeepaliveSubpage();
         }
       });
     }
+  }
+
+  function hydrateInitialStorage(cb) {
+    const bannerKey = window.WilmaFortune.BANNER_STORAGE_KEY;
+    const checkinKey = window.WilmaFortune.CHECKIN_STORAGE_KEY;
+    const opinnotKey = window.WilmaOpinnot.OPINNOT_STORAGE_KEY;
+
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get([STORAGE_KEY, bannerKey, checkinKey, opinnotKey], (data) => {
+        const d = data || {};
+        state.customBanner = typeof d[bannerKey] === 'string' ? d[bannerKey] : null;
+        state.checkin = d[checkinKey] && typeof d[checkinKey] === 'object'
+          ? d[checkinKey]
+          : { lastCheckInDate: null, streak: 0 };
+
+        renderBanner();
+        renderCheckinPanel();
+
+        if (d[STORAGE_KEY] && Array.isArray(d[STORAGE_KEY].rows) && d[STORAGE_KEY].rows.length > 0) {
+          loadPayload(d[STORAGE_KEY]);
+        } else {
+          showEmptyState('noTableTitle', 'noTableDesc');
+        }
+
+        if (d[opinnotKey] && Array.isArray(d[opinnotKey].subjects) && d[opinnotKey].subjects.length > 0) {
+          loadOpinnotPayload(d[opinnotKey]);
+        } else {
+          showOpinnotEmpty('opinnotNoTableTitle', 'opinnotNoTableDesc');
+        }
+
+        renderHomeCards();
+        cb();
+      });
+      return;
+    }
+
+    try {
+      state.customBanner = localStorage.getItem(bannerKey) || null;
+      const rawCheckin = localStorage.getItem(checkinKey);
+      if (rawCheckin) state.checkin = JSON.parse(rawCheckin);
+    } catch (_e) {
+      // ignore
+    }
+    renderBanner();
+    renderCheckinPanel();
+    showEmptyState('noEnvTitle', 'noEnvDesc');
+    showOpinnotEmpty('opinnotNoTableTitle', 'opinnotNoTableDesc');
+    renderHomeCards();
+    cb();
   }
 
   function init() {
@@ -1184,6 +2538,8 @@
 
     const params = new URLSearchParams(window.location.search);
     state.isTabMode = params.get('mode') === 'tab';
+    const requestedView = params.get('view');
+
     if (state.isTabMode) {
       document.body.classList.add('tab-mode');
       dom.btnOpenTab.classList.add('hidden');
@@ -1195,22 +2551,18 @@
       applyStaticTranslations();
       loadKeepaliveState();
 
-      if (state.isTabMode) {
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.get(STORAGE_KEY, (data) => {
-            if (data && data[STORAGE_KEY] && Array.isArray(data[STORAGE_KEY].rows)) {
-              loadPayload(data[STORAGE_KEY]);
-            } else {
-              showEmptyState('noCacheTitle', 'noCacheDesc');
-            }
-          });
+      hydrateInitialStorage(() => {
+        if (state.isTabMode && (requestedView === 'exams' || requestedView === 'keepalive' || requestedView === 'opinnot')) {
+          switchView(requestedView);
         } else {
-          showEmptyState('noCacheTitle', 'noCacheDesc');
+          switchView('home');
         }
-        return;
-      }
 
-      scrapeActiveTab();
+        if (!state.isTabMode) {
+          scrapeActiveTab({ silent: true });
+          scrapeOpinnotActiveTab({ silent: true });
+        }
+      });
     });
   }
 

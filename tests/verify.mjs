@@ -9,7 +9,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
 const i18n = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'i18n.js'));
+const fortune = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'fortune.js'));
 const keepalive = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'keepalive.js'));
+const opinnot = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'opinnot.js'));
 const parser = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'parser.js'));
 const chart = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'chart.js'));
 const xlsx = require(path.join(rootDir, 'wilma-exam-exporter', 'lib', 'xlsx.js'));
@@ -529,6 +531,213 @@ assert.equal(multiOneExpired.status, 'expired');
 
 const emptyState = keepalive.computeAggregateState(true, {});
 assert.equal(emptyState.status, 'no_instance');
+
+// Verify daily fortune & check-in streak module
+const f1 = fortune.getDailyFortune('2026-12-16', 'fi');
+const f1Repeat = fortune.getDailyFortune('2026-12-16', 'fi');
+assert.deepEqual(f1, f1Repeat, 'Daily fortune must be deterministic for the same date');
+for (const lang of ['fi', 'en', 'zh']) {
+  const fl = fortune.getDailyFortune('2026-12-16', lang);
+  assert.ok(fl.level.length > 0);
+  assert.equal(fl.good.length, 2);
+  assert.notEqual(fl.good[0], fl.good[1], 'Good items must be distinct');
+  assert.equal(fl.avoid.length, 2);
+  assert.notEqual(fl.avoid[0], fl.avoid[1], 'Avoid items must be distinct');
+}
+
+const d1 = new Date(2026, 11, 15, 10, 0, 0);
+const d2 = new Date(2026, 11, 16, 10, 0, 0);
+const d4 = new Date(2026, 11, 18, 10, 0, 0);
+const c1 = fortune.computeCheckInUpdate({}, d1);
+assert.equal(c1.alreadyCheckedIn, false);
+assert.deepEqual(c1.state, { lastCheckInDate: '2026-12-15', streak: 1 });
+
+const c1Dup = fortune.computeCheckInUpdate(c1.state, d1);
+assert.equal(c1Dup.alreadyCheckedIn, true);
+assert.deepEqual(c1Dup.state, { lastCheckInDate: '2026-12-15', streak: 1 });
+
+const c2 = fortune.computeCheckInUpdate(c1.state, d2);
+assert.equal(c2.alreadyCheckedIn, false);
+assert.deepEqual(c2.state, { lastCheckInDate: '2026-12-16', streak: 2 });
+assert.equal(fortune.getEffectiveStreak(c2.state, d2), 2);
+assert.equal(fortune.getEffectiveStreak(c2.state, d4), 0);
+
+const cReset = fortune.computeCheckInUpdate(c2.state, d4);
+assert.deepEqual(cReset.state, { lastCheckInDate: '2026-12-18', streak: 1 });
+
+// Verify keep-alive custom interval clamping & persistence
+assert.equal(keepalive.clampPeriodMinutes(15), 15);
+assert.equal(keepalive.clampPeriodMinutes(0), 10); // invalid/non-positive -> default 10
+assert.equal(keepalive.clampPeriodMinutes(0.2), 1); // clamps min 1
+assert.equal(keepalive.clampPeriodMinutes(999), 60); // clamps max 60
+assert.equal(keepalive.clampPeriodMinutes('abc'), 10);
+const intervalState = keepalive.normalizeState({ enabled: true, periodMinutes: 20, instances: {} });
+assert.equal(intervalState.periodMinutes, 20);
+
+// Verify Opinnot & Yhteishaku module on anonymized synthetic #gradebook HTML
+const SAMPLE_OPINNOT_HTML = `
+<table id="gradebook">
+  <thead><tr><th>Oppimäärä tai kurssi</th><th>Arvosana</th><th>Arvosanan nimi</th></tr></thead>
+  <tbody>
+    <tr class="level1"><td><span>Käyttäytyminen</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2" style="display:none;"><td><span><span class="secondary-text">Y_KÄ01 </span>Käyttäytyminen</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_KÄ02 </span>Käyttäytyminen</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Äidinkieli ja kirjallisuus</span></td><td></td><td></td></tr>
+    <tr class="level2"><td><span>Suomen kieli ja kirjallisuus</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level3"><td><span><span class="secondary-text">Y_AI01 </span>Suomen kieli ja kirjallisuus</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level3"><td><span><span class="secondary-text">Y_AI02 </span>Suomen kieli ja kirjallisuus</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Toinen kotimainen kieli</span></td><td></td><td></td></tr>
+    <tr class="level2"><td><span>Ruotsin kieli, B1</span></td><td>7</td><td>Tyydyttävä</td></tr>
+    <tr class="level3"><td><span><span class="secondary-text">Y_RUB101 </span>Ruotsin kieli, B1</span></td><td>7</td><td>Tyydyttävä</td></tr>
+    <tr class="level3"><td><span><span class="secondary-text">Y_RUB102 </span>Ruotsin kieli, B1</span></td><td>7</td><td>Tyydyttävä</td></tr>
+
+    <tr class="level1"><td><span>Vieraat kielet</span></td><td></td><td></td></tr>
+    <tr class="level2"><td><span>Englanti, A1</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level3"><td><span><span class="secondary-text">Y_ENA101 </span>Englanti, A1</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level3"><td><span><span class="secondary-text">Y_ENA102 </span>Englanti, A1</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Matematiikka</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_MA01 </span>Matematiikka</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_MA02 </span>Matematiikka</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Biologia</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_BI01 </span>Biologia</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Maantieto</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_GE01 </span>Maantieto</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Fysiikka</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_FY01 </span>Fysiikka</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Kemia</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_KE01 </span>Kemia</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Terveystieto</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_TE01 </span>Terveystieto</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Uskonto</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_UE01 </span>Uskonto</span></td><td>7</td><td>Tyydyttävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_UE02 </span>Uskonto</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Historia</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_HI01 </span>Historia</span></td><td>7</td><td>Tyydyttävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_HI02 </span>Historia</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Musiikki</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_MU01 </span>Musiikki</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_MU02 </span>Musiikki</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Valinnainen kuvataide</span></td><td>S</td><td>Hyväksytty</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_xKU01 </span>Valinnainen kuvataide</span></td><td>S</td><td>Hyväksytty</td></tr>
+
+    <tr class="level1"><td><span>Kuvataide</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_KU01 </span>Kuvataide</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_KU02 </span>Kuvataide</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Käsityö</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_KS01 </span>Käsityö</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Liikunta</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_LI01 </span>Liikunta</span></td><td>9</td><td>Kiitettävä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_LI02 </span>Liikunta</span></td><td>9</td><td>Kiitettävä</td></tr>
+
+    <tr class="level1"><td><span>Kotitalous</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_KO01 </span>Kotitalous</span></td><td>8</td><td>Hyvä</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_KO02 </span>Kotitalous</span></td><td>8</td><td>Hyvä</td></tr>
+
+    <tr class="level1"><td><span>Oppilaanohjaus</span></td><td>S</td><td>Hyväksytty</td></tr>
+    <tr class="level2"><td><span><span class="secondary-text">Y_OP01 </span>Oppilaanohjaus</span></td><td>S</td><td>Hyväksytty</td></tr>
+  </tbody>
+</table>
+`;
+
+const opinnotDoc = buildMockDocument(SAMPLE_OPINNOT_HTML);
+const opExtracted = opinnot.extractOpinnotFromDocument(opinnotDoc);
+assert.equal(opExtracted.ok, true);
+assert.equal(opExtracted.subjects.length, 19);
+
+// Verify stage extraction avoids embedded language digits
+assert.equal(opinnot.extractCourseStage('Y_SU201', 0), 1);
+assert.equal(opinnot.extractCourseStage('Y_RUB102', 1), 2);
+assert.equal(opinnot.extractCourseStage('Y_ENA101', 0), 1);
+assert.equal(opinnot.extractCourseStage('Y_UE02', 1), 2);
+
+const yh = opinnot.computeYhteishakuMetrics(opExtracted.subjects, {
+  includeGradBonus: true,
+  includeFirstChoiceBonus: true
+});
+assert.equal(yh.lukuaine.count, 11);
+assert.ok(Math.abs(yh.lukuaine.avg - (91 / 11)) < 1e-9, `Expected lukuaine avg ${91 / 11}, got ${yh.lukuaine.avg}`);
+assert.equal(yh.all.count, 16);
+assert.ok(Math.abs(yh.all.avg - (134 / 16)) < 1e-9, `Expected all avg 8.375, got ${yh.all.avg}`);
+assert.equal(yh.taito.count, 5);
+assert.ok(Math.abs(yh.taito.avg - 8.6) < 1e-9);
+assert.ok(Math.abs(yh.taito.top3Avg - 9.0) < 1e-9);
+assert.ok(Math.abs(yh.luma.avg - 8.5) < 1e-9);
+assert.equal(yh.ammatillinen.yleinenPoints, 12);
+assert.equal(yh.ammatillinen.painotettavatPoints, 7);
+assert.equal(yh.ammatillinen.schoolPoints, 19);
+assert.equal(yh.ammatillinen.totalPoints, 27);
+
+// Verify What-if grade simulation (non-mutating)
+const aiSubj = opExtracted.subjects.find((s) => s.name === 'Suomen kieli ja kirjallisuus');
+const origAiGrade = aiSubj.gradeNumeric;
+const yhSim = opinnot.computeYhteishakuMetrics(opExtracted.subjects, {
+  overrides: { [aiSubj.id]: 10 },
+  includeGradBonus: false,
+  includeFirstChoiceBonus: false
+});
+assert.equal(aiSubj.gradeNumeric, origAiGrade, 'Overrides must not mutate original subject');
+assert.ok(Math.abs(yhSim.lukuaine.avg - (93 / 11)) < 1e-9);
+assert.equal(yhSim.ammatillinen.totalPoints, yhSim.ammatillinen.schoolPoints);
+
+// Verify custom weight parsing & weighted GPA
+assert.equal(opinnot.parseWeight(undefined), 1);
+assert.equal(opinnot.parseWeight(''), 1);
+assert.equal(opinnot.parseWeight(1.5), 1.5);
+assert.equal(opinnot.parseWeight('2,5'), 2.5);
+assert.equal(opinnot.parseWeight(0), 0);
+assert.equal(opinnot.parseWeight(-3), 1);
+assert.equal(opinnot.parseWeight(999), 100);
+
+const mathSubj = opExtracted.subjects.find((s) => s.name === 'Matematiikka');
+const bioSubj = opExtracted.subjects.find((s) => s.name === 'Biologia');
+const histSubj = opExtracted.subjects.find((s) => s.name === 'Historia');
+const weightedRes = opinnot.computeWeightedAverage(
+  opExtracted.subjects,
+  [mathSubj.id, bioSubj.id],
+  { [mathSubj.id]: 2, [bioSubj.id]: 1 }
+);
+assert.equal(weightedRes.totalWeight, 3);
+assert.ok(Math.abs(weightedRes.avg - ((9 * 2 + 8) / 3)) < 1e-9);
+
+const decimalWeightedRes = opinnot.computeWeightedAverage(
+  opExtracted.subjects,
+  [mathSubj.id, bioSubj.id, histSubj.id],
+  { [mathSubj.id]: '2,5', [bioSubj.id]: 1.5, [histSubj.id]: 0 }
+);
+assert.equal(decimalWeightedRes.subjectCount, 2, 'Zero-weight subject should not be counted');
+assert.equal(decimalWeightedRes.totalWeight, 4);
+assert.ok(Math.abs(decimalWeightedRes.avg - ((9 * 2.5 + 8 * 1.5) / 4)) < 1e-9);
+
+const customIntWeightedRes = opinnot.computeWeightedAverage(
+  opExtracted.subjects,
+  [mathSubj.id, bioSubj.id],
+  { [mathSubj.id]: 3, [bioSubj.id]: 1 }
+);
+assert.equal(customIntWeightedRes.totalWeight, 4);
+assert.ok(Math.abs(customIntWeightedRes.avg - ((9 * 3 + 8) / 4)) < 1e-9);
+
+// Verify stage line chart preparation
+const ueSubj = opExtracted.subjects.find((s) => s.name === 'Uskonto');
+const hiSubj = opExtracted.subjects.find((s) => s.name === 'Historia');
+const stageData = chart.prepareStageChartData(opExtracted.subjects, [ueSubj.id, hiSubj.id], { fullScale: false });
+assert.equal(stageData.series.length, 2);
+assert.deepEqual(stageData.stages, [1, 2]);
+assert.equal(stageData.totalPoints, 4);
+assert.ok(Math.abs(stageData.overallAvg - ((7 + 8 + 7 + 8) / 4)) < 1e-9);
 
 // Verify CSV & TSV exports
 const fiLabels = i18n.getExportLabels('fi');
